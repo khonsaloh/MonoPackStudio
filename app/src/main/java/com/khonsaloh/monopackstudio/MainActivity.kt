@@ -3,6 +3,11 @@ package com.khonsaloh.monopackstudio
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.WallpaperManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
+import android.net.Uri
+import java.net.URL
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -173,6 +178,7 @@ fun StudioScreen() {
     }
     var inverted by remember { mutableStateOf(prefs.getBoolean("inverted", false)) }
     var isExporting by remember { mutableStateOf(false) }
+    var showWebDialog by remember { mutableStateOf(false) }
     var exportStatus by remember { mutableStateOf("") }
 
     LaunchedEffect(contrast, circleScale, hue, tintStrength, selectedShape) {
@@ -241,6 +247,13 @@ fun StudioScreen() {
                     }
                 },
                 actions = {
+                    OutlinedButton(
+                        onClick = { showWebDialog = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier.padding(end = 6.dp).height(36.dp)
+                    ) {
+                        Text("+ Web", fontSize = 12.sp, color = Color.White)
+                    }
                     Button(
                         onClick = {
                             if (!isExporting && apps.isNotEmpty()) {
@@ -418,6 +431,17 @@ fun StudioScreen() {
             }
 
             Spacer(modifier = Modifier.height(8.dp))
+
+            if (showWebDialog) {
+                WebShortcutDialog(
+                    contrast = contrast,
+                    scale = circleScale,
+                    tintColor = activeTintColor.toArgb(),
+                    shape = selectedShape,
+                    inverted = inverted,
+                    onDismiss = { showWebDialog = false }
+                )
+            }
 
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -840,5 +864,130 @@ fun extractColorFromUri(context: Context, uri: android.net.Uri): Pair<Float, Flo
         if (bestScore <= 0f) Pair(0f, 0f) else Pair(bestHue, bestSat)
     } catch (_: Exception) {
         null
+    }
+}
+
+@Composable
+fun WebShortcutDialog(
+    contrast: Float,
+    scale: Float,
+    tintColor: Int,
+    shape: IconShapeType,
+    inverted: Boolean,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf("https://") }
+    var working by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!working) onDismiss() },
+        title = { Text("Acceso directo web tematizado", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Nombre (ej. Skyscanner)") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("URL (ej. https://skyscanner.es)") },
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleanUrl = if (url.startsWith("http://") || url.startsWith("https://")) url.trim() else "https://${url.trim()}"
+                    val cleanTitle = title.trim().ifEmpty { Uri.parse(cleanUrl).host ?: "Web" }
+                    working = true
+                    scope.launch {
+                        val ok = pinThemedWebShortcut(context, cleanTitle, cleanUrl, contrast, scale, tintColor, shape, inverted)
+                        working = false
+                        if (ok) {
+                            onDismiss()
+                        } else {
+                            Toast.makeText(context, "El lanzador no permite anclar accesos", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                enabled = !working && url.trim().length > 8
+            ) {
+                Text(if (working) "Creando..." else "Anclar")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !working) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+
+suspend fun pinThemedWebShortcut(
+    context: Context,
+    title: String,
+    url: String,
+    contrast: Float,
+    scale: Float,
+    tintColor: Int,
+    shape: IconShapeType,
+    inverted: Boolean
+): Boolean = withContext(Dispatchers.IO) {
+    try {
+        val sm = context.getSystemService(ShortcutManager::class.java) ?: return@withContext false
+        if (!sm.isRequestPinShortcutSupported) return@withContext false
+
+        val host = Uri.parse(url).host ?: ""
+        var rawFavicon: Bitmap? = null
+        if (host.isNotEmpty()) {
+            val faviconUrl = "https://google.com"
+            rawFavicon = runCatching {
+                URL(faviconUrl).openStream().use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+        }
+
+        val outBmp = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(outBmp)
+        val outerPath = buildAndroidShapePath(shape, 256f, 4f)
+        val innerClipPath = buildAndroidShapePath(shape, 256f, 10f)
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (inverted) tintColor else android.graphics.Color.BLACK
+            style = Paint.Style.FILL
+        }
+
+        if (rawFavicon != null) {
+            val iconPaint = buildTintPaint(contrast, tintColor, inverted)
+            drawIntoReusableCanvas(outBmp, canvas, rawFavicon, scale, shape, outerPath, innerClipPath, bgPaint, iconPaint)
+            rawFavicon.recycle()
+        } else {
+            if (shape != IconShapeType.NONE) canvas.drawPath(outerPath, bgPaint)
+            val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (inverted) android.graphics.Color.BLACK else tintColor
+                textSize = 110f
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            canvas.drawText(title.take(1).uppercase(), 128f, 165f, txtPaint)
+        }
+
+        val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val shortcut = ShortcutInfo.Builder(context, "web_${System.currentTimeMillis()}")
+            .setShortLabel(title)
+            .setIcon(Icon.createWithBitmap(outBmp))
+            .setIntent(openIntent)
+            .build()
+
+        sm.requestPinShortcut(shortcut, null)
+    } catch (_: Exception) {
+        false
     }
 }

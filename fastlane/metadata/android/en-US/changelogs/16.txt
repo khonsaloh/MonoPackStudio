@@ -1,0 +1,1 @@
+• Themed web shortcut creator (+ Web) with automatic favicon styling and launcher pinning.
