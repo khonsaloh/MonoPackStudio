@@ -10,6 +10,14 @@
 
 **MonoPack Studio** é unha aplicación nativa para Android desenvolvida en **Kotlin** e **Jetpack Compose** que xera paquetes de iconas monocromáticas personalizadas (en branco e negro ou con tinguidura duotono mediante roda de cor HSV ou extracción directa do fondo de pantalla) a partir das aplicacións instaladas no dispositivo, exportando un arquivo `.apk` asinado e instalable directamente desde o teléfono sen necesidade de PC, root nin Shizuku.
 
+## Capturas de pantalla
+
+<p align="center">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="32%" alt="Vista previa en azul pastel" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="32%" alt="Vista previa en ton ámbar" />
+</p>
+
 ## Características principais
 
 * **Detección automática do caixón de aplicacións:** Consulta o `PackageManager` do sistema (`CATEGORY_LAUNCHER`) para listar unicamente as aplicacións visibles no lanzador, extraendo as súas iconas reais xa renderizadas (PNG, WebP ou `AdaptiveIconDrawable` XML).
