@@ -127,8 +127,8 @@ fun buildAndroidShapePath(shape: IconShapeType, size: Float, inset: Float = 2f):
                 val theta = (2.0 * PI * i) / steps
                 val cosT = cos(theta)
                 val sinT = sin(theta)
-                val x = cx + rx * sign(cosT) * abs(cosT).pow(2.0 / n).toFloat()
-                val y = cy + ry * sign(sinT) * abs(sinT).pow(2.0 / n).toFloat()
+                val x = cx + rx * (sign(cosT) * abs(cosT).pow(2.0 / n)).toFloat()
+                val y = cy + ry * (sign(sinT) * abs(sinT).pow(2.0 / n)).toFloat()
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
             path.close()
