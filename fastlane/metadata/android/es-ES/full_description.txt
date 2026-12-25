@@ -2,6 +2,6 @@ MonoPack Studio convierte los iconos reales de las aplicaciones instaladas en tu
 
 Características principales:
 • Detección automática de las aplicaciones visibles en tu lanzador.
-• Vista previa en tiempo real en cuadrícula con ajustes de contraste y tamaño del logotipo dentro del contenedor circular negro.
-• Rueda de color HSV interactiva de 360° y preajustes rápidos para crear paquetes en blanco y negro puro o con tintes duotono a juego con tu fondo de pantalla.
-• Generación y firma criptográfica del paquete APK 100 % offline en el dispositivo, listo para aplicar en Lawnchair, Nova Launcher, Niagara o Smart Launcher.
+• Vista previa acelerada por GPU con ajustes persistentes de contraste y tamaño del logotipo dentro del contenedor circular negro.
+• Rueda de color HSV interactiva de 360°, preajustes rápidos y extracción automática del color dominante del fondo de pantalla.
+• Generación, alineación a 4 bytes y firma criptográfica del paquete APK 100 % offline en el dispositivo, listo para aplicar en Lawnchair, Nova Launcher, Niagara o Smart Launcher.

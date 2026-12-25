@@ -2,6 +2,6 @@ MonoPack Studio transforms the real icons of the apps in your launcher drawer in
 
 Key features:
 • Automatic detection of launcher apps via PackageManager.
-• Real-time grid preview with adjustable monochrome contrast and inner logo scale inside a solid black circle.
-• Interactive 360° HSV color wheel and quick presets for pure B&W or duotone tinted icon packs matching your wallpaper.
-• 100% offline APK packaging and v1/v2 signing directly on device, ready for Lawnchair, Nova, Niagara, and Smart Launcher.
+• GPU-accelerated grid preview with persistent contrast and inner logo scale settings inside a solid black circle.
+• Interactive 360° HSV color wheel, quick presets, and automatic dominant wallpaper color extraction.
+• 100% offline 4-byte aligned APK packaging and v1/v2 signing directly on device, ready for Lawnchair, Nova, Niagara, and Smart Launcher.
