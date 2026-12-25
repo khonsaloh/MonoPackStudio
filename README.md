@@ -34,16 +34,6 @@
   * Lanza el instalador nativo de Android mediante `FileProvider` y guarda una copia de respaldo en `/Download/MonoPackIcons.apk`.
 * **CI/CD automatizado en GitHub Actions:** Compilación `Release` firmada, optimizada con **R8** y publicación automática de Releases con cada etiqueta `v*` (compatible con **Obtainium**).
 
-## Arquitectura del proyecto
-
-* `.github/workflows/build.yml`: Pipeline CI que genera `base_pack.apk`, compila `assembleRelease` firmado y publica Releases por tag.
-* `make_base_template.py`: Script de compilación que crea 250 ranuras PNG precompiladas y `classes.dex` mínimo con `aapt2` y `d8`.
-* `app/build.gradle.kts` / `app/proguard-rules.pro`: Configuración de Jetpack Compose, Material 3, `apksig` y reglas R8.
-* `app/src/main/AndroidManifest.xml`: Permisos `QUERY_ALL_PACKAGES`, `REQUEST_INSTALL_PACKAGES`, `READ_MEDIA_IMAGES` y `FileProvider`.
-* `app/src/main/res/mipmap-anydpi-v26/`: Icono adaptativo vectorial propio con capa `<monochrome>` nativa para Android 13+.
-* `app/src/main/java/com/khonsaloh/monopackstudio/MainActivity.kt`: Interfaz Compose, rueda HSV, extractor de wallpaper, renderizado GPU y exportador APK.
-* `app/src/main/java/com/khonsaloh/monopackstudio/SelfSignedCertGenerator.kt`: Generador X.509 v3 DER en Kotlin puro para firma local.
-* `fastlane/metadata/android/`: Metadatos y changelogs estructurados en `es-ES` y `en-US` para F-Droid / IzzyOnDroid.
 
 ## Uso
 
