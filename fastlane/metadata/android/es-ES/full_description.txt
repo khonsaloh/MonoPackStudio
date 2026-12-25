@@ -1,7 +1,7 @@
-MonoPack Studio convierte los iconos reales de las aplicaciones instaladas en tu cajón en un paquete de iconos monocromático uniforme, exportando un APK firmado e instalable directamente desde el teléfono sin necesidad de PC, root ni permisos especiales.
+Generador nativo para Android de paquetes de iconos monocromáticos y duotono a partir de las aplicaciones de tu lanzador.
 
-Características principales:
-• Detección automática de las aplicaciones visibles en tu lanzador.
-• Vista previa acelerada por GPU con ajustes persistentes de contraste y tamaño del logotipo dentro del contenedor circular negro.
-• Rueda de color HSV interactiva de 360°, preajustes rápidos y extracción automática del color dominante del fondo de pantalla.
-• Generación, alineación a 4 bytes y firma criptográfica del paquete APK 100 % offline en el dispositivo, listo para aplicar en Lawnchair, Nova Launcher, Niagara o Smart Launcher.
+Características:
+• 6 formas de contenedor: Círculo, Cuadrado redondeado, Squircle, Gota, Hexágono y Sin fondo.
+• Rueda de color HSV de 360°, presets rápidos y extracción de color del fondo de pantalla.
+• Ajustes persistentes de contraste y escala del logotipo con vista previa en tiempo real.
+• Empaquetado y firma local v1/v2 offline listo para Lawnchair, Nova, Niagara, Smart Launcher y KISS.
