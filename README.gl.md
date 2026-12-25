@@ -35,9 +35,18 @@
 * **CI/CD automatizado en GitHub Actions:** Compilación `Release` asinada, optimizada con **R8** e publicación automática de Releases con cada etiqueta `v*` (compatible con **Obtainium**).
 
 
-## Uso
+## Descarga e instalación
 
-1. Descarga e instala `MonoPackStudio-vX.Y.apk` desde a sección **Releases** (ou engádeo directamente a **Obtainium**).
+<p align="left">
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fadd%2Fhttps%3A%2F%2Fgithub.com%2Fkhonsaloh%2FMonoPackStudio">
+    <img src="https://img.shields.io/badge/Engadir_en-Obtainium-6750A4?style=for-the-badge&logo=android&logoColor=white" alt="Engadir en-Obtainium" />
+  </a>
+</p>
+
+1. Preme o botón **Engadir en Obtainium** (ou descarga o `.apk` desde [Releases](https://github.com/khonsaloh/MonoPackStudio/releases/latest)).
+
+## Uso
+1. Instala **MonoPack Studio** desde Obtainium ou GitHub Releases.
 2. Selecciona unha cor na roda HSV, preme **Fondo** para extraer o ton do teu fondo de pantalla ou deixa o centro branco para B/N puro, e axusta o **contraste** e o **tamaño do logo**.
 3. Preme **Instalar Pack** na barra superior para xerar, aliñar, asinar e instalar **MonoPack Icons**.
 4. Aplícao en **Lawnchair → Xeral → Paquete de iconas → MonoPack Icons** (compatible tamén con Nova, Niagara, Smart Launcher e KISS).
