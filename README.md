@@ -1,5 +1,11 @@
 # MonoPack Studio
 
+[![Build APK](https://github.com/khonsaloh/MonoPackStudio/actions/workflows/build.yml/badge.svg)](https://github.com/khonsaloh/MonoPackStudio/actions/workflows/build.yml)
+[![Última Release](https://img.shields.io/github/v/release/khonsaloh/MonoPackStudio?label=Release&color=black)](https://github.com/khonsaloh/MonoPackStudio/releases/latest)
+[![Licencia GPL-3.0](https://img.shields.io/github/license/khonsaloh/MonoPackStudio?label=Licencia&color=blue)](LICENSE)
+[![Android API 26+](https://img.shields.io/badge/Android-API%2026%2B-3DDC84?logo=android&logoColor=white)](https://github.com/khonsaloh/MonoPackStudio)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.0-7F52FF?logo=kotlin&logoColor=white)](https://github.com/khonsaloh/MonoPackStudio)
+
 **MonoPack Studio** es una aplicación nativa para Android desarrollada en **Kotlin** y **Jetpack Compose** que genera paquetes de iconos monocromáticos personalizados (en blanco y negro o con tinte duotono mediante rueda de color HSV) a partir de las aplicaciones instaladas en el dispositivo, exportando un archivo `.apk` firmado e instalable directamente desde el teléfono sin necesidad de PC, root ni Shizuku.
 
 ## Características principales
