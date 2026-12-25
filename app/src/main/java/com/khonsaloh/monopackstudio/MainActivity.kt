@@ -116,13 +116,13 @@ fun buildAndroidShapePath(shape: IconShapeType, size: Float, inset: Float = 2f):
             path.addCircle(cx, cy, w / 2f, Path.Direction.CW)
         }
         IconShapeType.ROUNDED -> {
-            val r = w * 0.24f
+            val r = w * 0.14f
             path.addRoundRect(RectF(left, top, right, bottom), r, r, Path.Direction.CW)
         }
         IconShapeType.SQUIRCLE -> {
             val rx = w / 2f
             val ry = h / 2f
-            val n = 4.2
+            val n = 2.65
             val steps = 72
             for (i in 0..steps) {
                 val theta = (2.0 * PI * i) / steps
