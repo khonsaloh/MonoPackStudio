@@ -1,0 +1,3 @@
+• Persistencia automática de contraste, escala e cor seleccionada.
+• Exportación APK optimizada reutilizando un único Bitmap e búfer en memoria.
+• Lectura submostreada do fondo de pantalla (inSampleSize=16) con baixo consumo de RAM.

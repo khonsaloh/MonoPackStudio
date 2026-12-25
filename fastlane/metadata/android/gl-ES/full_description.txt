@@ -1,0 +1,7 @@
+MonoPack Studio converte as iconas reais das aplicacións instaladas no teu caixón nun paquete de iconas monocromático uniforme, exportando un APK asinado e instalable directamente desde o teléfono sen necesidade de PC, root nin permisos especiais.
+
+Características principais:
+• Detección automática das aplicacións visibles no teu lanzador.
+• Vista previa acelerada por GPU con axustes persistentes de contraste e tamaño do logotipo dentro do contedor circular negro.
+• Roda de cor HSV interactiva de 360°, preaxustes rápidos e extracción automática da cor dominante do fondo de pantalla.
+• Xeración, aliñamento a 4 bytes e sinatura criptográfica do paquete APK 100 % offline no dispositivo, listo para aplicar en Lawnchair, Nova Launcher, Niagara ou Smart Launcher.
