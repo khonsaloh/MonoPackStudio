@@ -1,0 +1,1 @@
+• Real-time shape clipping in preview and accurate export for all 6 icon shapes.

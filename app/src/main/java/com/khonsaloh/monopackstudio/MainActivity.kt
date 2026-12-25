@@ -30,6 +30,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -424,22 +425,25 @@ fun StudioScreen() {
                         contentType = { "app_icon" }
                     ) { app ->
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            val itemComposeShape = remember(selectedShape) {
+                                GenericShape { size, _ ->
+                                    addPath(buildAndroidShapePath(selectedShape, size.minDimension, 1f).asComposePath())
+                                }
+                            }
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(60.dp)
-                                    .drawBehind {
-                                        if (selectedShape != IconShapeType.NONE) {
-                                            val composePath = buildAndroidShapePath(selectedShape, size.minDimension, 1f).asComposePath()
-                                            drawPath(path = composePath, color = Color.Black)
-                                        }
-                                    }
+                                    .clip(itemComposeShape)
+                                    .background(if (selectedShape == IconShapeType.NONE) Color.Transparent else Color.Black)
                             ) {
                                 Image(
                                     bitmap = app.previewImageBitmap,
                                     contentDescription = app.label,
                                     colorFilter = gpuColorFilter,
-                                    modifier = Modifier.size(logoBoxSize)
+                                    modifier = Modifier
+                                        .size(logoBoxSize)
+                                        .clip(itemComposeShape)
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
@@ -522,12 +526,15 @@ fun drawIntoReusableCanvas(
     }
 
     val saveCount = canvas.save()
+    val innerSize = (size * scale).toInt().coerceAtLeast(32)
+    val offset = (size - innerSize) / 2f
     if (shape != IconShapeType.NONE) {
         canvas.clipPath(innerClipPath)
     }
-    val innerSize = (size * scale).toInt().coerceAtLeast(32)
-    val offset = (size - innerSize) / 2f
-    val dstRect = RectF(offset, offset, offset + innerSize, offset + innerSize)
+    canvas.translate(offset, offset)
+    val logoShapeClip = buildAndroidShapePath(shape, innerSize.toFloat(), 1f)
+    canvas.clipPath(logoShapeClip)
+    val dstRect = RectF(0f, 0f, innerSize.toFloat(), innerSize.toFloat())
     canvas.drawBitmap(baseBitmap, null, dstRect, iconPaint)
     canvas.restoreToCount(saveCount)
 }
