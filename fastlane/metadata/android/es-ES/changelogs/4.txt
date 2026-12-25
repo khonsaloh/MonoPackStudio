@@ -1,0 +1,3 @@
+• Extracción automática del color dominante del fondo de pantalla.
+• Icono adaptativo propio con soporte nativo monocromo (Android 13+).
+• Compilación Release firmada y optimizada con R8.
