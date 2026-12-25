@@ -1,0 +1,1 @@
+• Full linear logo scaling (45%–100%) without upper cap in the live preview.

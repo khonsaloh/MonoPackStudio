@@ -365,7 +365,7 @@ fun StudioScreen() {
                     Slider(value = contrast, onValueChange = { contrast = it }, valueRange = 0.8f..2.2f, modifier = Modifier.height(26.dp))
 
                     Text("Tamaño logo: ${(circleScale * 100).toInt()}%", color = Color.White, fontSize = 12.sp)
-                    Slider(value = circleScale, onValueChange = { circleScale = it }, valueRange = 0.50f..0.88f, modifier = Modifier.height(26.dp))
+                    Slider(value = circleScale, onValueChange = { circleScale = it }, valueRange = 0.45f..1.00f, modifier = Modifier.height(26.dp))
                 }
             }
 
@@ -400,7 +400,7 @@ fun StudioScreen() {
                     CircularProgressIndicator(color = Color.White)
                 }
             } else {
-                val logoBoxSize = (58f * (circleScale / 0.72f)).coerceIn(34f, 54f).dp
+                val logoBoxSize = (60f * circleScale).dp
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
