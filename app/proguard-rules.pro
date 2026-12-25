@@ -1,0 +1,3 @@
+-keep class com.android.apksig.** { *; }
+-dontwarn com.android.apksig.**
+-keep class com.khonsaloh.monopackstudio.SelfSignedCertGenerator { *; }
