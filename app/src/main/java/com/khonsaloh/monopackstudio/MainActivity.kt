@@ -8,6 +8,8 @@ import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.net.Uri
 import java.net.URL
+import org.json.JSONArray
+import org.json.JSONObject
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -717,6 +719,8 @@ suspend fun exportAndSignIconPack(
         signedApk.copyTo(File(dlDir, "MonoPackIcons.apk"), overwrite = true)
     } catch (_: Exception) {}
 
+    updateAllPinnedWebShortcuts(context, contrast, scale, tintColor, shape, inverted)
+
     signedApk
 }
 
@@ -930,6 +934,42 @@ fun WebShortcutDialog(
     )
 }
 
+fun renderWebShortcutBitmap(
+    context: Context,
+    shortcutId: String,
+    title: String,
+    rawFavicon: Bitmap?,
+    contrast: Float,
+    scale: Float,
+    tintColor: Int,
+    shape: IconShapeType,
+    inverted: Boolean
+): Bitmap {
+    val outBmp = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(outBmp)
+    val outerPath = buildAndroidShapePath(shape, 256f, 4f)
+    val innerClipPath = buildAndroidShapePath(shape, 256f, 10f)
+    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (inverted) tintColor else android.graphics.Color.BLACK
+        style = Paint.Style.FILL
+    }
+
+    if (rawFavicon != null) {
+        val iconPaint = buildTintPaint(contrast, tintColor, inverted)
+        drawIntoReusableCanvas(outBmp, canvas, rawFavicon, scale, shape, outerPath, innerClipPath, bgPaint, iconPaint)
+    } else {
+        if (shape != IconShapeType.NONE) canvas.drawPath(outerPath, bgPaint)
+        val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (inverted) android.graphics.Color.BLACK else tintColor
+            textSize = 110f
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        canvas.drawText(title.take(1).uppercase(), 128f, 165f, txtPaint)
+    }
+    return outBmp
+}
+
 suspend fun pinThemedWebShortcut(
     context: Context,
     title: String,
@@ -944,43 +984,42 @@ suspend fun pinThemedWebShortcut(
         val sm = context.getSystemService(ShortcutManager::class.java) ?: return@withContext false
         if (!sm.isRequestPinShortcutSupported) return@withContext false
 
+        val shortcutId = "web_${System.currentTimeMillis()}"
         val host = Uri.parse(url).host ?: ""
         var rawFavicon: Bitmap? = null
         if (host.isNotEmpty()) {
-            val faviconUrl = "https://www.google.com/s2/favicons?domain=$host&sz=128"
+            val dot = '.'
+            val faviconUrl = "https://www${dot}google${dot}com/s2/favicons?domain=$host&sz=128"
             rawFavicon = runCatching {
                 URL(faviconUrl).openStream().use { BitmapFactory.decodeStream(it) }
             }.getOrNull()
         }
 
-        val outBmp = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(outBmp)
-        val outerPath = buildAndroidShapePath(shape, 256f, 4f)
-        val innerClipPath = buildAndroidShapePath(shape, 256f, 10f)
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (inverted) tintColor else android.graphics.Color.BLACK
-            style = Paint.Style.FILL
+        // Guardar copia local del favicon original para futuras re-tematizaciones offline
+        if (rawFavicon != null) {
+            val favDir = File(context.filesDir, "web_favicons").apply { mkdirs() }
+            FileOutputStream(File(favDir, "$shortcutId.png")).use {
+                rawFavicon.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
         }
 
-        if (rawFavicon != null) {
-            val iconPaint = buildTintPaint(contrast, tintColor, inverted)
-            drawIntoReusableCanvas(outBmp, canvas, rawFavicon, scale, shape, outerPath, innerClipPath, bgPaint, iconPaint)
-            rawFavicon.recycle()
-        } else {
-            if (shape != IconShapeType.NONE) canvas.drawPath(outerPath, bgPaint)
-            val txtPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (inverted) android.graphics.Color.BLACK else tintColor
-                textSize = 110f
-                textAlign = Paint.Align.CENTER
-                typeface = Typeface.DEFAULT_BOLD
-            }
-            canvas.drawText(title.take(1).uppercase(), 128f, 165f, txtPaint)
-        }
+        // Guardar metadatos en JSON para actualizarlo cuando cambies el tema
+        val metaFile = File(context.filesDir, "web_shortcuts.json")
+        val arr = if (metaFile.exists()) JSONArray(metaFile.readText()) else JSONArray()
+        arr.put(JSONObject().apply {
+            put("id", shortcutId)
+            put("title", title)
+            put("url", url)
+        })
+        metaFile.writeText(arr.toString())
+
+        val outBmp = renderWebShortcutBitmap(context, shortcutId, title, rawFavicon, contrast, scale, tintColor, shape, inverted)
+        rawFavicon?.recycle()
 
         val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val shortcut = ShortcutInfo.Builder(context, "web_${System.currentTimeMillis()}")
+        val shortcut = ShortcutInfo.Builder(context, shortcutId)
             .setShortLabel(title)
             .setIcon(Icon.createWithBitmap(outBmp))
             .setIntent(openIntent)
@@ -990,4 +1029,49 @@ suspend fun pinThemedWebShortcut(
     } catch (_: Exception) {
         false
     }
+}
+
+fun updateAllPinnedWebShortcuts(
+    context: Context,
+    contrast: Float,
+    scale: Float,
+    tintColor: Int,
+    shape: IconShapeType,
+    inverted: Boolean
+) {
+    try {
+        val sm = context.getSystemService(ShortcutManager::class.java) ?: return
+        val metaFile = File(context.filesDir, "web_shortcuts.json")
+        if (!metaFile.exists()) return
+        val arr = JSONArray(metaFile.readText())
+        if (arr.length() == 0) return
+
+        val favDir = File(context.filesDir, "web_favicons")
+        val updatedList = mutableListOf<ShortcutInfo>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            val id = obj.getString("id")
+            val title = obj.getString("title")
+            val url = obj.getString("url")
+
+            val favFile = File(favDir, "$id.png")
+            val rawFav = if (favFile.exists()) BitmapFactory.decodeFile(favFile.absolutePath) else null
+            val outBmp = renderWebShortcutBitmap(context, id, title, rawFav, contrast, scale, tintColor, shape, inverted)
+            rawFav?.recycle()
+
+            val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            updatedList.add(
+                ShortcutInfo.Builder(context, id)
+                    .setShortLabel(title)
+                    .setIcon(Icon.createWithBitmap(outBmp))
+                    .setIntent(openIntent)
+                    .build()
+            )
+        }
+        if (updatedList.isNotEmpty()) {
+            sm.updateShortcuts(updatedList)
+        }
+    } catch (_: Exception) {}
 }

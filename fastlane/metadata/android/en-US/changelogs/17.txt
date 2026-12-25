@@ -1,0 +1,1 @@
+• Automatic theme updates for pinned web shortcuts (+ Web) via ShortcutManager.updateShortcuts.
