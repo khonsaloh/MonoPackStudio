@@ -1,0 +1,1 @@
+• Added 6 icon container shapes: Circle, Rounded Square, Squircle, Teardrop, Hexagon, and Frameless.

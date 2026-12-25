@@ -23,21 +23,25 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -65,11 +69,20 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.math.*
 
+enum class IconShapeType(val label: String) {
+    CIRCLE("Círculo"),
+    ROUNDED("Cuadrado"),
+    SQUIRCLE("Squircle"),
+    TEARDROP("Gota"),
+    HEXAGON("Hexágono"),
+    NONE("Sin fondo")
+}
+
 data class AppIconItem(
     val label: String,
     val packageName: String,
     val activityName: String,
-    val baseClippedBitmap: Bitmap,
+    val baseBitmap: Bitmap,
     val previewImageBitmap: ImageBitmap
 )
 
@@ -86,6 +99,60 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+fun buildAndroidShapePath(shape: IconShapeType, size: Float, inset: Float = 2f): Path {
+    val path = Path()
+    val left = inset
+    val top = inset
+    val right = size - inset
+    val bottom = size - inset
+    val w = right - left
+    val h = bottom - top
+    val cx = size / 2f
+    val cy = size / 2f
+
+    when (shape) {
+        IconShapeType.CIRCLE, IconShapeType.NONE -> {
+            path.addCircle(cx, cy, w / 2f, Path.Direction.CW)
+        }
+        IconShapeType.ROUNDED -> {
+            val r = w * 0.24f
+            path.addRoundRect(RectF(left, top, right, bottom), r, r, Path.Direction.CW)
+        }
+        IconShapeType.SQUIRCLE -> {
+            val rx = w / 2f
+            val ry = h / 2f
+            val n = 4.2
+            val steps = 72
+            for (i in 0..steps) {
+                val theta = (2.0 * PI * i) / steps
+                val cosT = cos(theta)
+                val sinT = sin(theta)
+                val x = cx + rx * sign(cosT) * abs(cosT).pow(2.0 / n).toFloat()
+                val y = cy + ry * sign(sinT) * abs(sinT).pow(2.0 / n).toFloat()
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+        }
+        IconShapeType.TEARDROP -> {
+            val r = w / 2f
+            val tip = w * 0.14f
+            val radii = floatArrayOf(r, r, r, r, tip, tip, r, r)
+            path.addRoundRect(RectF(left, top, right, bottom), radii, Path.Direction.CW)
+        }
+        IconShapeType.HEXAGON -> {
+            val r = w / 2f
+            for (i in 0 until 6) {
+                val angle = Math.toRadians((60.0 * i) - 90.0)
+                val x = cx + (r * cos(angle)).toFloat()
+                val y = cy + (r * sin(angle)).toFloat()
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+        }
+    }
+    return path
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudioScreen() {
@@ -99,16 +166,20 @@ fun StudioScreen() {
     var circleScale by remember { mutableFloatStateOf(prefs.getFloat("circleScale", 0.72f)) }
     var hue by remember { mutableFloatStateOf(prefs.getFloat("hue", 210f)) }
     var tintStrength by remember { mutableFloatStateOf(prefs.getFloat("tintStrength", 0f)) }
+    var selectedShape by remember {
+        val savedName = prefs.getString("shape", IconShapeType.CIRCLE.name) ?: IconShapeType.CIRCLE.name
+        mutableStateOf(runCatching { IconShapeType.valueOf(savedName) }.getOrDefault(IconShapeType.CIRCLE))
+    }
     var isExporting by remember { mutableStateOf(false) }
     var exportStatus by remember { mutableStateOf("") }
 
-    // Guardar ajustes automaticamente en SharedPreferences cuando cambian
-    LaunchedEffect(contrast, circleScale, hue, tintStrength) {
+    LaunchedEffect(contrast, circleScale, hue, tintStrength, selectedShape) {
         prefs.edit()
             .putFloat("contrast", contrast)
             .putFloat("circleScale", circleScale)
             .putFloat("hue", hue)
             .putFloat("tintStrength", tintStrength)
+            .putString("shape", selectedShape.name)
             .apply()
     }
 
@@ -151,7 +222,7 @@ fun StudioScreen() {
                     Column {
                         Text("MonoPack Studio", fontWeight = FontWeight.Bold)
                         Text(
-                            if (isLoading) "Cargando iconos..." else "${apps.size} apps • ${if (tintStrength <= 0.02f) "Blanco y Negro" else "Tinte monocromo"}",
+                            if (isLoading) "Cargando iconos..." else "${apps.size} apps • ${selectedShape.label}",
                             fontSize = 12.sp,
                             color = Color.Gray
                         )
@@ -170,6 +241,7 @@ fun StudioScreen() {
                                             contrast = contrast,
                                             scale = circleScale,
                                             tintColor = activeTintColor.toArgb(),
+                                            shape = selectedShape,
                                             onProgress = { msg -> exportStatus = msg }
                                         )
                                         isExporting = false
@@ -206,7 +278,7 @@ fun StudioScreen() {
                 Text(exportStatus, color = Color.LightGray, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -219,14 +291,14 @@ fun StudioScreen() {
                         hue = newHue
                         tintStrength = newSat
                     },
-                    modifier = Modifier.size(112.dp)
+                    modifier = Modifier.size(108.dp)
                 )
 
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(14.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val permLauncher = rememberLauncherForActivityResult(
@@ -257,7 +329,7 @@ fun StudioScreen() {
                             val dotColor = if (pSat == 0f) Color.White else Color.hsv(pHue, pSat, 1f)
                             Box(
                                 modifier = Modifier
-                                    .size(24.dp)
+                                    .size(23.dp)
                                     .clip(CircleShape)
                                     .background(dotColor)
                                     .border(
@@ -293,29 +365,53 @@ fun StudioScreen() {
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            modifier = Modifier.height(26.dp)
+                            modifier = Modifier.height(25.dp)
                         ) {
                             Text("Fondo", fontSize = 11.sp, color = Color.White)
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text("Contraste: ${"%.2f".format(contrast)}", color = Color.White, fontSize = 12.sp)
-                    Slider(value = contrast, onValueChange = { contrast = it }, valueRange = 0.8f..2.2f, modifier = Modifier.height(28.dp))
+                    Slider(value = contrast, onValueChange = { contrast = it }, valueRange = 0.8f..2.2f, modifier = Modifier.height(26.dp))
 
                     Text("Tamaño logo: ${(circleScale * 100).toInt()}%", color = Color.White, fontSize = 12.sp)
-                    Slider(value = circleScale, onValueChange = { circleScale = it }, valueRange = 0.50f..0.88f, modifier = Modifier.height(28.dp))
+                    Slider(value = circleScale, onValueChange = { circleScale = it }, valueRange = 0.50f..0.88f, modifier = Modifier.height(26.dp))
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Selector horizontal de formas (Circulo, Cuadrado, Squircle, Gota, Hexagono, Sin fondo)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                IconShapeType.entries.forEach { shapeItem ->
+                    FilterChip(
+                        selected = selectedShape == shapeItem,
+                        onClick = { selectedShape = shapeItem },
+                        label = { Text(shapeItem.label, fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = Color.White,
+                            selectedLabelColor = Color.Black,
+                            containerColor = Color(0xFF1C1C22),
+                            labelColor = Color.LightGray
+                        )
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             if (isLoading) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = Color.White)
                 }
             } else {
-                val logoBoxSize = (58f * (circleScale / 0.72f)).coerceIn(36f, 54f).dp
+                val logoBoxSize = (58f * (circleScale / 0.72f)).coerceIn(34f, 54f).dp
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -332,8 +428,12 @@ fun StudioScreen() {
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(60.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black)
+                                    .drawBehind {
+                                        if (selectedShape != IconShapeType.NONE) {
+                                            val composePath = buildAndroidShapePath(selectedShape, size.minDimension, 1f).asComposePath()
+                                            drawPath(path = composePath, color = Color.Black)
+                                        }
+                                    }
                             ) {
                                 Image(
                                     bitmap = app.previewImageBitmap,
@@ -362,9 +462,6 @@ fun loadAndPreRenderApps(pm: PackageManager): List<AppIconItem> {
     val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
     val resolved = pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
     val baseSize = 192
-    val clipPath = Path().apply {
-        addCircle(baseSize / 2f, baseSize / 2f, (baseSize / 2f) - 2f, Path.Direction.CW)
-    }
 
     return resolved.distinctBy { "${it.activityInfo.packageName}/${it.activityInfo.name}" }
         .sortedBy { it.loadLabel(pm).toString().lowercase() }
@@ -372,7 +469,6 @@ fun loadAndPreRenderApps(pm: PackageManager): List<AppIconItem> {
             val drawable = ri.loadIcon(pm)
             val bmp = Bitmap.createBitmap(baseSize, baseSize, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
-            canvas.clipPath(clipPath)
             drawable.setBounds(0, 0, baseSize, baseSize)
             drawable.draw(canvas)
 
@@ -380,7 +476,7 @@ fun loadAndPreRenderApps(pm: PackageManager): List<AppIconItem> {
                 label = ri.loadLabel(pm).toString(),
                 packageName = ri.activityInfo.packageName,
                 activityName = ri.activityInfo.name,
-                baseClippedBitmap = bmp,
+                baseBitmap = bmp,
                 previewImageBitmap = bmp.asImageBitmap()
             )
         }
@@ -410,19 +506,30 @@ fun buildTintPaint(contrast: Float, tintColor: Int): Paint {
 fun drawIntoReusableCanvas(
     reusableBitmap: Bitmap,
     canvas: Canvas,
-    baseClipped: Bitmap,
+    baseBitmap: Bitmap,
     scale: Float,
+    shape: IconShapeType,
+    outerPath: Path,
+    innerClipPath: Path,
     bgPaint: Paint,
     iconPaint: Paint
 ) {
     val size = reusableBitmap.width
     reusableBitmap.eraseColor(android.graphics.Color.TRANSPARENT)
-    canvas.drawCircle(size / 2f, size / 2f, (size / 2f) - 4f, bgPaint)
 
+    if (shape != IconShapeType.NONE) {
+        canvas.drawPath(outerPath, bgPaint)
+    }
+
+    val saveCount = canvas.save()
+    if (shape != IconShapeType.NONE) {
+        canvas.clipPath(innerClipPath)
+    }
     val innerSize = (size * scale).toInt().coerceAtLeast(32)
     val offset = (size - innerSize) / 2f
     val dstRect = RectF(offset, offset, offset + innerSize, offset + innerSize)
-    canvas.drawBitmap(baseClipped, null, dstRect, iconPaint)
+    canvas.drawBitmap(baseBitmap, null, dstRect, iconPaint)
+    canvas.restoreToCount(saveCount)
 }
 
 suspend fun exportAndSignIconPack(
@@ -431,15 +538,17 @@ suspend fun exportAndSignIconPack(
     contrast: Float,
     scale: Float,
     tintColor: Int,
+    shape: IconShapeType,
     onProgress: (String) -> Unit
 ): File = withContext(Dispatchers.Default) {
     val maxSlots = min(apps.size, 250)
     val slotPngs = HashMap<String, ByteArray>(maxSlots)
     val appFilterSb = StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n")
 
-    // Unico Bitmap lienzo y unico buffer reutilizados para minimizar picos de RAM y GC
     val sharedBmp = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
     val sharedCanvas = Canvas(sharedBmp)
+    val outerPath = buildAndroidShapePath(shape, 256f, 4f)
+    val innerClipPath = buildAndroidShapePath(shape, 256f, 10f)
     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.BLACK
         style = Paint.Style.FILL
@@ -456,7 +565,7 @@ suspend fun exportAndSignIconPack(
                 withContext(Dispatchers.Main) { onProgress("Renderizando icono ${i + 1} de $maxSlots...") }
             }
             val slotName = "ic_slot_%03d".format(i)
-            drawIntoReusableCanvas(sharedBmp, sharedCanvas, app.baseClippedBitmap, scale, bgPaint, iconPaint)
+            drawIntoReusableCanvas(sharedBmp, sharedCanvas, app.baseBitmap, scale, shape, outerPath, innerClipPath, bgPaint, iconPaint)
             baos.reset()
             sharedBmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
             val pngBytes = baos.toByteArray()
@@ -621,7 +730,6 @@ fun extractWallpaperHueSat(context: Context): Pair<Float, Float>? {
         val wm = WallpaperManager.getInstance(context)
         var bmp: Bitmap? = null
 
-        // 1. Lectura rapida submuestreada (inSampleSize = 16) usando 50x menos RAM
         try {
             val pfd = wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)
             if (pfd != null) {
@@ -632,7 +740,6 @@ fun extractWallpaperHueSat(context: Context): Pair<Float, Float>? {
             }
         } catch (_: Exception) {}
 
-        // 2. Respaldo si el fabricante restringe getWallpaperFile
         if (bmp == null) {
             val drawable = wm.drawable ?: return null
             val fallback = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)

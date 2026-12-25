@@ -1,0 +1,1 @@
+• Selector de 6 formas para los iconos: Círculo, Cuadrado redondeado, Squircle, Gota, Hexágono y Sin fondo.
