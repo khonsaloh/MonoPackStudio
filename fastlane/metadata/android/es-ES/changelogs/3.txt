@@ -1,0 +1,1 @@
+• Desplazamiento fluido acelerado por GPU (ColorMatrix) y alineación zipalign a 4 bytes para Android 11+.

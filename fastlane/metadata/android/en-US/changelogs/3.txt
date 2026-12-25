@@ -1,0 +1,1 @@
+• Smooth GPU-accelerated grid scrolling (ColorMatrix) and 4-byte zipalign padding for Android 11+.
