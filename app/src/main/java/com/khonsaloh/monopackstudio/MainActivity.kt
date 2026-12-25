@@ -396,9 +396,15 @@ suspend fun exportAndSignIconPack(
     val unsignedApk = File(context.cacheDir, "unsigned_pack.apk")
     val signedApk = File(context.cacheDir, "MonoPackIcons.apk")
 
+    class CountingOut(val out: java.io.OutputStream) : java.io.OutputStream() {
+        var count = 0L
+        override fun write(b: Int) { out.write(b); count++ }
+        override fun write(b: ByteArray, off: Int, len: Int) { out.write(b, off, len); count += len }
+    }
+
+    val cout = CountingOut(FileOutputStream(unsignedApk))
     ZipInputStream(context.assets.open("base_pack.apk")).use { zis ->
-        var currentOffset = 0L
-        ZipOutputStream(FileOutputStream(unsignedApk)).use { zos ->
+        ZipOutputStream(cout).use { zos ->
             var entry: ZipEntry? = zis.nextEntry
             while (entry != null) {
                 val name = entry.name
@@ -411,30 +417,22 @@ suspend fun exportAndSignIconPack(
                     }
                 }
                 if (content != null) {
-                    val isUncompressed = (name == "resources.arsc" || name.endsWith(".png"))
                     val outEntry = ZipEntry(name)
                     val nameBytes = name.toByteArray(Charsets.UTF_8)
-                    if (isUncompressed) {
-                        outEntry.method = ZipEntry.STORED
-                        outEntry.size = content.size.toLong()
-                        outEntry.compressedSize = content.size.toLong()
-                        outEntry.crc = CRC32().apply { update(content) }.value
-                        val headerLen = 30L + nameBytes.size
-                        val mod = ((currentOffset + headerLen) % 4L).toInt()
-                        val pad = if (mod == 0) 0 else (4 - mod)
-                        if (pad > 0) {
-                            outEntry.extra = ByteArray(pad)
-                        }
-                        zos.putNextEntry(outEntry)
-                        zos.write(content)
-                        zos.closeEntry()
-                        currentOffset += 30L + nameBytes.size + pad + content.size
-                    } else {
-                        zos.putNextEntry(outEntry)
-                        zos.write(content)
-                        zos.closeEntry()
-                        currentOffset += 30L + nameBytes.size + outEntry.compressedSize + 16L
+                    outEntry.method = ZipEntry.STORED
+                    outEntry.size = content.size.toLong()
+                    outEntry.compressedSize = content.size.toLong()
+                    outEntry.crc = CRC32().apply { update(content) }.value
+
+                    val headerLen = 30L + nameBytes.size
+                    val mod = ((cout.count + headerLen) % 4L).toInt()
+                    val pad = if (mod == 0) 0 else (4 - mod)
+                    if (pad > 0) {
+                        outEntry.extra = ByteArray(pad)
                     }
+                    zos.putNextEntry(outEntry)
+                    zos.write(content)
+                    zos.closeEntry()
                 }
                 entry = zis.nextEntry
             }
