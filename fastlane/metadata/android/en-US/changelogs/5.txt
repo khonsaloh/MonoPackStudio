@@ -1,0 +1,3 @@
+• Automatic persistence of contrast, scale, and selected color settings.
+• Memory-efficient APK export reusing a single Bitmap canvas and output buffer.
+• Subsampled wallpaper decoding (inSampleSize=16) for minimal RAM usage.

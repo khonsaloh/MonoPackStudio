@@ -1,21 +1,21 @@
 package com.khonsaloh.monopackstudio
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.WallpaperManager
 import android.content.Context
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.*
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.android.apksig.ApkSigner
 import kotlinx.coroutines.Dispatchers
@@ -90,21 +91,32 @@ class MainActivity : ComponentActivity() {
 fun StudioScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("monopack_prefs", Context.MODE_PRIVATE) }
+
     var apps by remember { mutableStateOf<List<AppIconItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
-    var contrast by remember { mutableFloatStateOf(1.35f) }
-    var circleScale by remember { mutableFloatStateOf(0.72f) }
-    var hue by remember { mutableFloatStateOf(210f) }
-    var tintStrength by remember { mutableFloatStateOf(0f) }
+    var contrast by remember { mutableFloatStateOf(prefs.getFloat("contrast", 1.35f)) }
+    var circleScale by remember { mutableFloatStateOf(prefs.getFloat("circleScale", 0.72f)) }
+    var hue by remember { mutableFloatStateOf(prefs.getFloat("hue", 210f)) }
+    var tintStrength by remember { mutableFloatStateOf(prefs.getFloat("tintStrength", 0f)) }
     var isExporting by remember { mutableStateOf(false) }
     var exportStatus by remember { mutableStateOf("") }
+
+    // Guardar ajustes automaticamente en SharedPreferences cuando cambian
+    LaunchedEffect(contrast, circleScale, hue, tintStrength) {
+        prefs.edit()
+            .putFloat("contrast", contrast)
+            .putFloat("circleScale", circleScale)
+            .putFloat("hue", hue)
+            .putFloat("tintStrength", tintStrength)
+            .apply()
+    }
 
     val activeTintColor = remember(hue, tintStrength) {
         if (tintStrength <= 0.02f) Color.White
         else Color.hsv(hue, tintStrength, 1f)
     }
 
-    // Matriz de color calculada una sola vez por cambio de slider y aplicada por GPU al hacer scroll
     val gpuColorFilter = remember(contrast, activeTintColor) {
         val tintArgb = activeTintColor.toArgb()
         val rFactor = android.graphics.Color.red(tintArgb) / 255f
@@ -374,18 +386,7 @@ fun loadAndPreRenderApps(pm: PackageManager): List<AppIconItem> {
         }
 }
 
-fun renderFinalExportBitmap(baseClipped: Bitmap, size: Int, contrast: Float, scale: Float, tintColor: Int): Bitmap {
-    val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(output)
-    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.BLACK
-        style = Paint.Style.FILL
-    }
-    canvas.drawCircle(size / 2f, size / 2f, (size / 2f) - 4f, bgPaint)
-
-    val innerSize = (size * scale).toInt().coerceAtLeast(32)
-    val scaled = Bitmap.createScaledBitmap(baseClipped, innerSize, innerSize, true)
-
+fun buildTintPaint(contrast: Float, tintColor: Int): Paint {
     val rFactor = android.graphics.Color.red(tintColor) / 255f
     val gFactor = android.graphics.Color.green(tintColor) / 255f
     val bFactor = android.graphics.Color.blue(tintColor) / 255f
@@ -401,13 +402,27 @@ fun renderFinalExportBitmap(baseClipped: Bitmap, size: Int, contrast: Float, sca
         )
     )
     cm.postConcat(contrastAndTint)
-
-    val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+    return Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         colorFilter = ColorMatrixColorFilter(cm)
     }
+}
+
+fun drawIntoReusableCanvas(
+    reusableBitmap: Bitmap,
+    canvas: Canvas,
+    baseClipped: Bitmap,
+    scale: Float,
+    bgPaint: Paint,
+    iconPaint: Paint
+) {
+    val size = reusableBitmap.width
+    reusableBitmap.eraseColor(android.graphics.Color.TRANSPARENT)
+    canvas.drawCircle(size / 2f, size / 2f, (size / 2f) - 4f, bgPaint)
+
+    val innerSize = (size * scale).toInt().coerceAtLeast(32)
     val offset = (size - innerSize) / 2f
-    canvas.drawBitmap(scaled, offset, offset, iconPaint)
-    return output
+    val dstRect = RectF(offset, offset, offset + innerSize, offset + innerSize)
+    canvas.drawBitmap(baseClipped, null, dstRect, iconPaint)
 }
 
 suspend fun exportAndSignIconPack(
@@ -419,27 +434,42 @@ suspend fun exportAndSignIconPack(
     onProgress: (String) -> Unit
 ): File = withContext(Dispatchers.Default) {
     val maxSlots = min(apps.size, 250)
-    val slotPngs = HashMap<String, ByteArray>()
+    val slotPngs = HashMap<String, ByteArray>(maxSlots)
     val appFilterSb = StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n")
 
-    for (i in 0 until maxSlots) {
-        val app = apps[i]
-        if (i % 20 == 0) {
-            withContext(Dispatchers.Main) { onProgress("Renderizando icono ${i + 1} de $maxSlots...") }
-        }
-        val slotName = "ic_slot_%03d".format(i)
-        val bmp = renderFinalExportBitmap(app.baseClippedBitmap, 256, contrast, scale, tintColor)
-        val baos = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
-        slotPngs["$slotName.png"] = baos.toByteArray()
+    // Unico Bitmap lienzo y unico buffer reutilizados para minimizar picos de RAM y GC
+    val sharedBmp = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+    val sharedCanvas = Canvas(sharedBmp)
+    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.BLACK
+        style = Paint.Style.FILL
+    }
+    val iconPaint = buildTintPaint(contrast, tintColor)
+    val baos = ByteArrayOutputStream(16384)
 
-        appFilterSb.append("    <item component=\"ComponentInfo{${app.packageName}/${app.activityName}}\" drawable=\"$slotName\" />\n")
-        appFilterSb.append("    <item package=\"${app.packageName}\" drawable=\"$slotName\" />\n")
+    var launcherBytes = ByteArray(0)
+
+    try {
+        for (i in 0 until maxSlots) {
+            val app = apps[i]
+            if (i % 25 == 0) {
+                withContext(Dispatchers.Main) { onProgress("Renderizando icono ${i + 1} de $maxSlots...") }
+            }
+            val slotName = "ic_slot_%03d".format(i)
+            drawIntoReusableCanvas(sharedBmp, sharedCanvas, app.baseClippedBitmap, scale, bgPaint, iconPaint)
+            baos.reset()
+            sharedBmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
+            val pngBytes = baos.toByteArray()
+            slotPngs["$slotName.png"] = pngBytes
+            if (i == 0) launcherBytes = pngBytes
+
+            appFilterSb.append("    <item component=\"ComponentInfo{${app.packageName}/${app.activityName}}\" drawable=\"$slotName\" />\n")
+            appFilterSb.append("    <item package=\"${app.packageName}\" drawable=\"$slotName\" />\n")
+        }
+    } finally {
+        sharedBmp.recycle()
     }
     appFilterSb.append("</resources>\n")
-
-    val launcherBmp = renderFinalExportBitmap(apps.first().baseClippedBitmap, 256, contrast, scale, tintColor)
-    val launcherBytes = ByteArrayOutputStream().also { launcherBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 
     withContext(Dispatchers.Main) { onProgress("Empaquetando y alineando APK...") }
     val unsignedApk = File(context.cacheDir, "unsigned_pack.apk")
@@ -585,42 +615,61 @@ fun ColorWheelPicker(
     }
 }
 
+@SuppressLint("MissingPermission")
 fun extractWallpaperHueSat(context: Context): Pair<Float, Float>? {
     return try {
         val wm = WallpaperManager.getInstance(context)
-        val drawable = wm.drawable ?: return null
-        val size = 64
-        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bmp)
-        drawable.setBounds(0, 0, size, size)
-        drawable.draw(canvas)
+        var bmp: Bitmap? = null
 
+        // 1. Lectura rapida submuestreada (inSampleSize = 16) usando 50x menos RAM
+        try {
+            val pfd = wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)
+            if (pfd != null) {
+                pfd.use { fd ->
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 16 }
+                    bmp = BitmapFactory.decodeFileDescriptor(fd.fileDescriptor, null, opts)
+                }
+            }
+        } catch (_: Exception) {}
+
+        // 2. Respaldo si el fabricante restringe getWallpaperFile
+        if (bmp == null) {
+            val drawable = wm.drawable ?: return null
+            val fallback = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(fallback)
+            drawable.setBounds(0, 0, 64, 64)
+            drawable.draw(canvas)
+            bmp = fallback
+        }
+
+        val target = bmp ?: return null
         val hsv = FloatArray(3)
         var bestHue = 210f
         var bestSat = 0f
         var bestScore = -1f
 
-        // Agrupar matices en 36 sectores de 10 grados ponderando colores vibrantes y visibles
         val sectorWeights = FloatArray(36)
         val sectorSatSum = FloatArray(36)
         val sectorCount = IntArray(36)
 
-        for (y in 0 until size) {
-            for (x in 0 until size) {
-                val px = bmp.getPixel(x, y)
+        val stepX = max(1, target.width / 64)
+        val stepY = max(1, target.height / 64)
+
+        for (y in 0 until target.height step stepY) {
+            for (x in 0 until target.width step stepX) {
+                val px = target.getPixel(x, y)
                 android.graphics.Color.colorToHSV(px, hsv)
                 val h = hsv[0]
                 val s = hsv[1]
                 val v = hsv[2]
-                // Ignorar negros puros o blancos quemados sin color
                 if (v < 0.12f || s < 0.12f) continue
                 val sector = ((h / 10f).toInt()) % 36
-                val weight = s * v
-                sectorWeights[sector] += weight
+                sectorWeights[sector] += s * v
                 sectorSatSum[sector] += s
                 sectorCount[sector]++
             }
         }
+        target.recycle()
 
         for (i in 0 until 36) {
             if (sectorWeights[i] > bestScore && sectorCount[i] > 0) {

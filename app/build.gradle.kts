@@ -12,8 +12,8 @@ android {
         applicationId = "com.khonsaloh.monopackstudio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.3"
+        versionCode = 5
+        versionName = "2.4"
     }
 
     signingConfigs {
