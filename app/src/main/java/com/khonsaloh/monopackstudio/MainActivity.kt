@@ -475,23 +475,42 @@ fun StudioScreen() {
 }
 
 fun loadAndPreRenderApps(pm: PackageManager): List<AppIconItem> {
-    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    val resolved = pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
     val baseSize = 192
+    val itemsMap = LinkedHashMap<String, Triple<String, String, Drawable>>()
 
-    return resolved.distinctBy { "${it.activityInfo.packageName}/${it.activityInfo.name}" }
-        .sortedBy { it.loadLabel(pm).toString().lowercase() }
-        .map { ri ->
-            val drawable = ri.loadIcon(pm)
+    // 1. Actividades estándar con CATEGORY_LAUNCHER
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    for (ri in pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)) {
+        val pkg = ri.activityInfo.packageName
+        val act = ri.activityInfo.name
+        itemsMap["$pkg/$act"] = Triple(ri.loadLabel(pm).toString(), pkg, ri.loadIcon(pm))
+    }
+
+    // 2. WebAPKs (PWAs de Brave/Chrome/Edge) y paquetes lanzables adicionales
+    for (appInfo in pm.getInstalledApplications(PackageManager.MATCH_ALL)) {
+        val pkg = appInfo.packageName
+        if (itemsMap.keys.any { it.startsWith("$pkg/") }) continue
+        val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: continue
+        val comp = launchIntent.component ?: continue
+        val label = pm.getApplicationLabel(appInfo).toString()
+        val drawable = runCatching { pm.getActivityIcon(comp) }.getOrElse { pm.getApplicationIcon(appInfo) }
+        itemsMap["${comp.packageName}/${comp.className}"] = Triple(label, comp.packageName, drawable)
+    }
+
+    return itemsMap.entries
+        .sortedBy { it.value.first.lowercase() }
+        .map { (key, triple) ->
+            val (label, pkg, drawable) = triple
+            val act = key.substringAfter("/")
             val bmp = Bitmap.createBitmap(baseSize, baseSize, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             drawable.setBounds(0, 0, baseSize, baseSize)
             drawable.draw(canvas)
 
             AppIconItem(
-                label = ri.loadLabel(pm).toString(),
-                packageName = ri.activityInfo.packageName,
-                activityName = ri.activityInfo.name,
+                label = label,
+                packageName = pkg,
+                activityName = act,
                 baseBitmap = bmp,
                 previewImageBitmap = bmp.asImageBitmap()
             )

@@ -1,0 +1,1 @@
+• Detección automática de WebAPKs (PWAs de Brave, Chrome e Edge).
