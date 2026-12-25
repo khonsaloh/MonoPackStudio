@@ -1,6 +1,12 @@
 package com.khonsaloh.monopackstudio
 
+import android.Manifest
+import android.app.WallpaperManager
 import android.content.Context
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.*
@@ -211,6 +217,23 @@ fun StudioScreen() {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val permLauncher = rememberLauncherForActivityResult(
+                            ActivityResultContracts.RequestPermission()
+                        ) { granted ->
+                            if (granted) {
+                                val extracted = extractWallpaperHueSat(context)
+                                if (extracted != null) {
+                                    hue = extracted.first
+                                    tintStrength = extracted.second
+                                    Toast.makeText(context, "Color extraído del fondo", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "No se pudo leer el fondo de pantalla", Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                Toast.makeText(context, "Permiso necesario para leer el fondo", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+
                         val presets = listOf(
                             Triple("B/N", 0f, 0f),
                             Triple("Azul", 210f, 0.55f),
@@ -222,7 +245,7 @@ fun StudioScreen() {
                             val dotColor = if (pSat == 0f) Color.White else Color.hsv(pHue, pSat, 1f)
                             Box(
                                 modifier = Modifier
-                                    .size(26.dp)
+                                    .size(24.dp)
                                     .clip(CircleShape)
                                     .background(dotColor)
                                     .border(
@@ -235,6 +258,32 @@ fun StudioScreen() {
                                         tintStrength = pSat
                                     }
                             )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    Manifest.permission.READ_MEDIA_IMAGES
+                                } else {
+                                    Manifest.permission.READ_EXTERNAL_STORAGE
+                                }
+                                if (ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED) {
+                                    val extracted = extractWallpaperHueSat(context)
+                                    if (extracted != null) {
+                                        hue = extracted.first
+                                        tintStrength = extracted.second
+                                        Toast.makeText(context, "Color extraído del fondo", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        Toast.makeText(context, "No se pudo leer el fondo", Toast.LENGTH_SHORT).show()
+                                    }
+                                } else {
+                                    permLauncher.launch(perm)
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(26.dp)
+                        ) {
+                            Text("Fondo", fontSize = 11.sp, color = Color.White)
                         }
                     }
 
@@ -533,5 +582,56 @@ fun ColorWheelPicker(
         val iy = center.y + (sin(rad) * dist).toFloat()
         drawCircle(color = Color.Black, radius = 8.dp.toPx(), center = Offset(ix, iy))
         drawCircle(color = Color.White, radius = 6.dp.toPx(), center = Offset(ix, iy))
+    }
+}
+
+fun extractWallpaperHueSat(context: Context): Pair<Float, Float>? {
+    return try {
+        val wm = WallpaperManager.getInstance(context)
+        val drawable = wm.drawable ?: return null
+        val size = 64
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+
+        val hsv = FloatArray(3)
+        var bestHue = 210f
+        var bestSat = 0f
+        var bestScore = -1f
+
+        // Agrupar matices en 36 sectores de 10 grados ponderando colores vibrantes y visibles
+        val sectorWeights = FloatArray(36)
+        val sectorSatSum = FloatArray(36)
+        val sectorCount = IntArray(36)
+
+        for (y in 0 until size) {
+            for (x in 0 until size) {
+                val px = bmp.getPixel(x, y)
+                android.graphics.Color.colorToHSV(px, hsv)
+                val h = hsv[0]
+                val s = hsv[1]
+                val v = hsv[2]
+                // Ignorar negros puros o blancos quemados sin color
+                if (v < 0.12f || s < 0.12f) continue
+                val sector = ((h / 10f).toInt()) % 36
+                val weight = s * v
+                sectorWeights[sector] += weight
+                sectorSatSum[sector] += s
+                sectorCount[sector]++
+            }
+        }
+
+        for (i in 0 until 36) {
+            if (sectorWeights[i] > bestScore && sectorCount[i] > 0) {
+                bestScore = sectorWeights[i]
+                bestHue = i * 10f + 5f
+                bestSat = (sectorSatSum[i] / sectorCount[i]).coerceIn(0.35f, 0.78f)
+            }
+        }
+
+        if (bestScore <= 0f) Pair(0f, 0f) else Pair(bestHue, bestSat)
+    } catch (_: Exception) {
+        null
     }
 }
