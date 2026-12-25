@@ -30,6 +30,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -50,7 +52,6 @@ import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
-import java.util.Date
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -61,7 +62,8 @@ data class AppIconItem(
     val label: String,
     val packageName: String,
     val activityName: String,
-    val rawDrawable: Drawable
+    val baseClippedBitmap: Bitmap,
+    val previewImageBitmap: ImageBitmap
 )
 
 class MainActivity : ComponentActivity() {
@@ -83,6 +85,7 @@ fun StudioScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var apps by remember { mutableStateOf<List<AppIconItem>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
     var contrast by remember { mutableFloatStateOf(1.35f) }
     var circleScale by remember { mutableFloatStateOf(0.72f) }
     var hue by remember { mutableFloatStateOf(210f) }
@@ -95,10 +98,32 @@ fun StudioScreen() {
         else Color.hsv(hue, tintStrength, 1f)
     }
 
+    // Matriz de color calculada una sola vez por cambio de slider y aplicada por GPU al hacer scroll
+    val gpuColorFilter = remember(contrast, activeTintColor) {
+        val tintArgb = activeTintColor.toArgb()
+        val rFactor = android.graphics.Color.red(tintArgb) / 255f
+        val gFactor = android.graphics.Color.green(tintArgb) / 255f
+        val bFactor = android.graphics.Color.blue(tintArgb) / 255f
+        val translate = (-0.5f * contrast + 0.5f) * 255f
+
+        val lumR = 0.2126f
+        val lumG = 0.7152f
+        val lumB = 0.0722f
+
+        val m = floatArrayOf(
+            lumR * contrast * rFactor, lumG * contrast * rFactor, lumB * contrast * rFactor, 0f, translate * rFactor,
+            lumR * contrast * gFactor, lumG * contrast * gFactor, lumB * contrast * gFactor, 0f, translate * gFactor,
+            lumR * contrast * bFactor, lumG * contrast * bFactor, lumB * contrast * bFactor, 0f, translate * bFactor,
+            0f, 0f, 0f, 1f, 0f
+        )
+        ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(m))
+    }
+
     LaunchedEffect(Unit) {
-        apps = withContext(Dispatchers.IO) {
-            loadLauncherApps(context.packageManager)
+        apps = withContext(Dispatchers.Default) {
+            loadAndPreRenderApps(context.packageManager)
         }
+        isLoading = false
     }
 
     Scaffold(
@@ -107,7 +132,11 @@ fun StudioScreen() {
                 title = {
                     Column {
                         Text("MonoPack Studio", fontWeight = FontWeight.Bold)
-                        Text("${apps.size} apps • ${if (tintStrength <= 0.02f) "Blanco y Negro" else "Tinte monocromo"}", fontSize = 12.sp, color = Color.Gray)
+                        Text(
+                            if (isLoading) "Cargando iconos..." else "${apps.size} apps • ${if (tintStrength <= 0.02f) "Blanco y Negro" else "Tinte monocromo"}",
+                            fontSize = 12.sp,
+                            color = Color.Gray
+                        )
                     }
                 },
                 actions = {
@@ -220,31 +249,116 @@ fun StudioScreen() {
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(apps, key = { "${it.packageName}/${it.activityName}" }) { app ->
-                    val bmp = remember(app.packageName, contrast, circleScale, activeTintColor) {
-                        renderStyleBCircle(app.rawDrawable, 192, contrast, circleScale, activeTintColor.toArgb()).asImageBitmap()
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Image(bitmap = bmp, contentDescription = app.label, modifier = Modifier.size(60.dp))
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = app.label,
-                            color = Color(0xFFD0D0D5),
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+            if (isLoading) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color.White)
+                }
+            } else {
+                val logoBoxSize = (58f * (circleScale / 0.72f)).coerceIn(36f, 54f).dp
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    items(
+                        items = apps,
+                        key = { "${it.packageName}/${it.activityName}" },
+                        contentType = { "app_icon" }
+                    ) { app ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(60.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black)
+                            ) {
+                                Image(
+                                    bitmap = app.previewImageBitmap,
+                                    contentDescription = app.label,
+                                    colorFilter = gpuColorFilter,
+                                    modifier = Modifier.size(logoBoxSize)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = app.label,
+                                color = Color(0xFFD0D0D5),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
         }
     }
+}
+
+fun loadAndPreRenderApps(pm: PackageManager): List<AppIconItem> {
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    val resolved = pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+    val baseSize = 192
+    val clipPath = Path().apply {
+        addCircle(baseSize / 2f, baseSize / 2f, (baseSize / 2f) - 2f, Path.Direction.CW)
+    }
+
+    return resolved.distinctBy { "${it.activityInfo.packageName}/${it.activityInfo.name}" }
+        .sortedBy { it.loadLabel(pm).toString().lowercase() }
+        .map { ri ->
+            val drawable = ri.loadIcon(pm)
+            val bmp = Bitmap.createBitmap(baseSize, baseSize, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.clipPath(clipPath)
+            drawable.setBounds(0, 0, baseSize, baseSize)
+            drawable.draw(canvas)
+
+            AppIconItem(
+                label = ri.loadLabel(pm).toString(),
+                packageName = ri.activityInfo.packageName,
+                activityName = ri.activityInfo.name,
+                baseClippedBitmap = bmp,
+                previewImageBitmap = bmp.asImageBitmap()
+            )
+        }
+}
+
+fun renderFinalExportBitmap(baseClipped: Bitmap, size: Int, contrast: Float, scale: Float, tintColor: Int): Bitmap {
+    val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(output)
+    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.BLACK
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(size / 2f, size / 2f, (size / 2f) - 4f, bgPaint)
+
+    val innerSize = (size * scale).toInt().coerceAtLeast(32)
+    val scaled = Bitmap.createScaledBitmap(baseClipped, innerSize, innerSize, true)
+
+    val rFactor = android.graphics.Color.red(tintColor) / 255f
+    val gFactor = android.graphics.Color.green(tintColor) / 255f
+    val bFactor = android.graphics.Color.blue(tintColor) / 255f
+    val translate = (-0.5f * contrast + 0.5f) * 255f
+
+    val cm = ColorMatrix().apply { setSaturation(0f) }
+    val contrastAndTint = ColorMatrix(
+        floatArrayOf(
+            contrast * rFactor, 0f, 0f, 0f, translate * rFactor,
+            0f, contrast * gFactor, 0f, 0f, translate * gFactor,
+            0f, 0f, contrast * bFactor, 0f, translate * bFactor,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+    cm.postConcat(contrastAndTint)
+
+    val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = ColorMatrixColorFilter(cm)
+    }
+    val offset = (size - innerSize) / 2f
+    canvas.drawBitmap(scaled, offset, offset, iconPaint)
+    return output
 }
 
 suspend fun exportAndSignIconPack(
@@ -254,18 +368,18 @@ suspend fun exportAndSignIconPack(
     scale: Float,
     tintColor: Int,
     onProgress: (String) -> Unit
-): File = withContext(Dispatchers.IO) {
+): File = withContext(Dispatchers.Default) {
     val maxSlots = min(apps.size, 250)
     val slotPngs = HashMap<String, ByteArray>()
     val appFilterSb = StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n")
 
     for (i in 0 until maxSlots) {
         val app = apps[i]
-        if (i % 15 == 0) {
+        if (i % 20 == 0) {
             withContext(Dispatchers.Main) { onProgress("Renderizando icono ${i + 1} de $maxSlots...") }
         }
         val slotName = "ic_slot_%03d".format(i)
-        val bmp = renderStyleBCircle(app.rawDrawable, 256, contrast, scale, tintColor)
+        val bmp = renderFinalExportBitmap(app.baseClippedBitmap, 256, contrast, scale, tintColor)
         val baos = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
         slotPngs["$slotName.png"] = baos.toByteArray()
@@ -275,11 +389,10 @@ suspend fun exportAndSignIconPack(
     }
     appFilterSb.append("</resources>\n")
 
-    // Renderizar icono principal del pack y mask/back
-    val launcherBmp = renderStyleBCircle(apps.first().rawDrawable, 256, contrast, scale, tintColor)
+    val launcherBmp = renderFinalExportBitmap(apps.first().baseClippedBitmap, 256, contrast, scale, tintColor)
     val launcherBytes = ByteArrayOutputStream().also { launcherBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
 
-    withContext(Dispatchers.Main) { onProgress("Empaquetando recursos APK...") }
+    withContext(Dispatchers.Main) { onProgress("Empaquetando y alineando APK...") }
     val unsignedApk = File(context.cacheDir, "unsigned_pack.apk")
     val signedApk = File(context.cacheDir, "MonoPackIcons.apk")
 
@@ -306,7 +419,6 @@ suspend fun exportAndSignIconPack(
                         outEntry.size = content.size.toLong()
                         outEntry.compressedSize = content.size.toLong()
                         outEntry.crc = CRC32().apply { update(content) }.value
-                        // Calcular padding para alinear datos a 4 bytes (zipalign)
                         val headerLen = 30L + nameBytes.size
                         val mod = ((currentOffset + headerLen) % 4L).toInt()
                         val pad = if (mod == 0) 0 else (4 - mod)
@@ -340,7 +452,6 @@ suspend fun exportAndSignIconPack(
         .build()
     signer.sign()
 
-    // Guardar tambien copia en Descargas
     try {
         val dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         signedApk.copyTo(File(dlDir, "MonoPackIcons.apk"), overwrite = true)
@@ -356,7 +467,6 @@ fun getOrCreateSignerConfig(context: Context): ApkSigner.SignerConfig {
     val ks = KeyStore.getInstance("PKCS12")
 
     if (!ksFile.exists()) {
-        // Generar certificado autofirmado usando keytool o BouncyCastle/AndroidKeyStore fallback
         val kpg = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }
         val kp = kpg.generateKeyPair()
         val cert = SelfSignedCertGenerator.generate(kp)
@@ -427,66 +537,4 @@ fun ColorWheelPicker(
         drawCircle(color = Color.Black, radius = 8.dp.toPx(), center = Offset(ix, iy))
         drawCircle(color = Color.White, radius = 6.dp.toPx(), center = Offset(ix, iy))
     }
-}
-
-fun loadLauncherApps(pm: PackageManager): List<AppIconItem> {
-    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    val resolved = pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
-    return resolved.map { ri ->
-        AppIconItem(
-            label = ri.loadLabel(pm).toString(),
-            packageName = ri.activityInfo.packageName,
-            activityName = ri.activityInfo.name,
-            rawDrawable = ri.loadIcon(pm)
-        )
-    }.distinctBy { "${it.packageName}/${it.activityName}" }
-     .sortedBy { it.label.lowercase() }
-}
-
-fun renderStyleBCircle(drawable: Drawable, size: Int, contrast: Float, scale: Float, tintColor: Int): Bitmap {
-    val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(output)
-    val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.BLACK
-        style = Paint.Style.FILL
-    }
-    canvas.drawCircle(size / 2f, size / 2f, (size / 2f) - 4f, bgPaint)
-
-    val innerSize = (size * scale).toInt().coerceAtLeast(32)
-    val rawBmp = Bitmap.createBitmap(innerSize, innerSize, Bitmap.Config.ARGB_8888)
-    val rawCanvas = Canvas(rawBmp)
-    drawable.setBounds(0, 0, innerSize, innerSize)
-    drawable.draw(rawCanvas)
-
-    val clipped = Bitmap.createBitmap(innerSize, innerSize, Bitmap.Config.ARGB_8888)
-    val clipCanvas = Canvas(clipped)
-    val path = Path().apply {
-        addCircle(innerSize / 2f, innerSize / 2f, (innerSize / 2f) - 2f, Path.Direction.CW)
-    }
-    clipCanvas.clipPath(path)
-
-    val rFactor = android.graphics.Color.red(tintColor) / 255f
-    val gFactor = android.graphics.Color.green(tintColor) / 255f
-    val bFactor = android.graphics.Color.blue(tintColor) / 255f
-
-    val cm = ColorMatrix().apply { setSaturation(0f) }
-    val translate = (-0.5f * contrast + 0.5f) * 255f
-    val contrastAndTint = ColorMatrix(
-        floatArrayOf(
-            contrast * rFactor, 0f, 0f, 0f, translate * rFactor,
-            0f, contrast * gFactor, 0f, 0f, translate * gFactor,
-            0f, 0f, contrast * bFactor, 0f, translate * bFactor,
-            0f, 0f, 0f, 1f, 0f
-        )
-    )
-    cm.postConcat(contrastAndTint)
-
-    val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-        colorFilter = ColorMatrixColorFilter(cm)
-    }
-    clipCanvas.drawBitmap(rawBmp, 0f, 0f, iconPaint)
-
-    val offset = (size - innerSize) / 2f
-    canvas.drawBitmap(clipped, offset, offset, null)
-    return output
 }
