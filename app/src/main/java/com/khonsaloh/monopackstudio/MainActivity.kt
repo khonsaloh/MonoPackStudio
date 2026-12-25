@@ -408,13 +408,12 @@ suspend fun exportAndSignIconPack(
             var entry: ZipEntry? = zis.nextEntry
             while (entry != null) {
                 val name = entry.name
+                val fileName = name.substringAfterLast("/")
                 val content: ByteArray? = when {
                     name == "assets/appfilter.xml" -> appFilterSb.toString().toByteArray(Charsets.UTF_8)
-                    name.endsWith("/ic_launcher.png") -> launcherBytes
-                    else -> {
-                        val fileName = name.substringAfterLast("/")
-                        slotPngs[fileName] ?: zis.readBytes()
-                    }
+                    fileName == "ic_launcher.png" -> launcherBytes
+                    slotPngs.containsKey(fileName) -> slotPngs[fileName]
+                    else -> zis.readBytes()
                 }
                 if (content != null) {
                     val outEntry = ZipEntry(name)

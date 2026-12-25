@@ -30,7 +30,6 @@ for i in range(250):
 drawables.append('</resources>')
 
 open("tpl/res/xml/drawable.xml", "w").write("\n".join(drawables))
-open("tpl/res/xml/appfilter.xml", "w").write('<?xml version="1.0" encoding="utf-8"?>\n<resources/>\n')
 open("tpl/assets/appfilter.xml", "w").write('<?xml version="1.0" encoding="utf-8"?>\n<resources/>\n')
 open("tpl/res/values/strings.xml", "w").write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">MonoPack Icons</string>\n</resources>\n')
 
