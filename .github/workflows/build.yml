@@ -16,6 +16,13 @@ jobs:
           java-version: "17"
           distribution: "temurin"
 
+      - name: Generate base_pack.apk template
+        run: |
+          set -e
+          BUILD_TOOLS=$(ls -d /usr/local/lib/android/sdk/build-tools/* | sort -V | tail -n 1)
+          ANDROID_JAR=$(ls -d /usr/local/lib/android/sdk/platforms/android-* | sort -V | tail -n 1)/android.jar
+          python3 make_base_template.py "$BUILD_TOOLS" "$ANDROID_JAR"
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:

@@ -1,10 +1,13 @@
 package com.khonsaloh.monopackstudio
 
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.*
 import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.os.Environment
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
@@ -35,8 +38,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import com.android.apksig.ApkSigner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.cert.X509Certificate
+import java.util.Date
+import java.util.zip.CRC32
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 import kotlin.math.*
 
 data class AppIconItem(
@@ -63,11 +81,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun StudioScreen() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var apps by remember { mutableStateOf<List<AppIconItem>>(emptyList()) }
     var contrast by remember { mutableFloatStateOf(1.35f) }
     var circleScale by remember { mutableFloatStateOf(0.72f) }
     var hue by remember { mutableFloatStateOf(210f) }
-    var tintStrength by remember { mutableFloatStateOf(0f) } // 0f = Blanco y negro puro
+    var tintStrength by remember { mutableFloatStateOf(0f) }
+    var isExporting by remember { mutableStateOf(false) }
+    var exportStatus by remember { mutableStateOf("") }
 
     val activeTintColor = remember(hue, tintStrength) {
         if (tintStrength <= 0.02f) Color.White
@@ -89,6 +110,39 @@ fun StudioScreen() {
                         Text("${apps.size} apps • ${if (tintStrength <= 0.02f) "Blanco y Negro" else "Tinte monocromo"}", fontSize = 12.sp, color = Color.Gray)
                     }
                 },
+                actions = {
+                    Button(
+                        onClick = {
+                            if (!isExporting && apps.isNotEmpty()) {
+                                isExporting = true
+                                scope.launch {
+                                    try {
+                                        val apkFile = exportAndSignIconPack(
+                                            context = context,
+                                            apps = apps,
+                                            contrast = contrast,
+                                            scale = circleScale,
+                                            tintColor = activeTintColor.toArgb(),
+                                            onProgress = { msg -> exportStatus = msg }
+                                        )
+                                        isExporting = false
+                                        exportStatus = ""
+                                        installApk(context, apkFile)
+                                    } catch (e: Exception) {
+                                        isExporting = false
+                                        exportStatus = ""
+                                        Toast.makeText(context, "Error: ${e.message}", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !isExporting && apps.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                        modifier = Modifier.padding(end = 8.dp)
+                    ) {
+                        Text(if (isExporting) "Creando..." else "Instalar Pack", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color(0xFF16161A))
             )
         },
@@ -100,9 +154,13 @@ fun StudioScreen() {
                 .fillMaxSize()
                 .padding(horizontal = 16.dp)
         ) {
+            if (isExporting && exportStatus.isNotEmpty()) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 6.dp), color = Color.White)
+                Text(exportStatus, color = Color.LightGray, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Fila con Rueda de Color + Controles
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
@@ -114,13 +172,12 @@ fun StudioScreen() {
                         hue = newHue
                         tintStrength = newSat
                     },
-                    modifier = Modifier.size(116.dp)
+                    modifier = Modifier.size(112.dp)
                 )
 
                 Spacer(modifier = Modifier.width(16.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    // Botones rapidos de preset
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -154,20 +211,10 @@ fun StudioScreen() {
 
                     Spacer(modifier = Modifier.height(8.dp))
                     Text("Contraste: ${"%.2f".format(contrast)}", color = Color.White, fontSize = 12.sp)
-                    Slider(
-                        value = contrast,
-                        onValueChange = { contrast = it },
-                        valueRange = 0.8f..2.2f,
-                        modifier = Modifier.height(28.dp)
-                    )
+                    Slider(value = contrast, onValueChange = { contrast = it }, valueRange = 0.8f..2.2f, modifier = Modifier.height(28.dp))
 
                     Text("Tamaño logo: ${(circleScale * 100).toInt()}%", color = Color.White, fontSize = 12.sp)
-                    Slider(
-                        value = circleScale,
-                        onValueChange = { circleScale = it },
-                        valueRange = 0.50f..0.88f,
-                        modifier = Modifier.height(28.dp)
-                    )
+                    Slider(value = circleScale, onValueChange = { circleScale = it }, valueRange = 0.50f..0.88f, modifier = Modifier.height(28.dp))
                 }
             }
 
@@ -184,11 +231,7 @@ fun StudioScreen() {
                         renderStyleBCircle(app.rawDrawable, 192, contrast, circleScale, activeTintColor.toArgb()).asImageBitmap()
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Image(
-                            bitmap = bmp,
-                            contentDescription = app.label,
-                            modifier = Modifier.size(60.dp)
-                        )
+                        Image(bitmap = bmp, contentDescription = app.label, modifier = Modifier.size(60.dp))
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = app.label,
@@ -204,6 +247,125 @@ fun StudioScreen() {
     }
 }
 
+suspend fun exportAndSignIconPack(
+    context: Context,
+    apps: List<AppIconItem>,
+    contrast: Float,
+    scale: Float,
+    tintColor: Int,
+    onProgress: (String) -> Unit
+): File = withContext(Dispatchers.IO) {
+    val maxSlots = min(apps.size, 250)
+    val slotPngs = HashMap<String, ByteArray>()
+    val appFilterSb = StringBuilder("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n")
+
+    for (i in 0 until maxSlots) {
+        val app = apps[i]
+        if (i % 15 == 0) {
+            withContext(Dispatchers.Main) { onProgress("Renderizando icono ${i + 1} de $maxSlots...") }
+        }
+        val slotName = "ic_slot_%03d".format(i)
+        val bmp = renderStyleBCircle(app.rawDrawable, 256, contrast, scale, tintColor)
+        val baos = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
+        slotPngs["$slotName.png"] = baos.toByteArray()
+
+        appFilterSb.append("    <item component=\"ComponentInfo{${app.packageName}/${app.activityName}}\" drawable=\"$slotName\" />\n")
+        appFilterSb.append("    <item package=\"${app.packageName}\" drawable=\"$slotName\" />\n")
+    }
+    appFilterSb.append("</resources>\n")
+
+    // Renderizar icono principal del pack y mask/back
+    val launcherBmp = renderStyleBCircle(apps.first().rawDrawable, 256, contrast, scale, tintColor)
+    val launcherBytes = ByteArrayOutputStream().also { launcherBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+
+    withContext(Dispatchers.Main) { onProgress("Empaquetando recursos APK...") }
+    val unsignedApk = File(context.cacheDir, "unsigned_pack.apk")
+    val signedApk = File(context.cacheDir, "MonoPackIcons.apk")
+
+    ZipInputStream(context.assets.open("base_pack.apk")).use { zis ->
+        ZipOutputStream(FileOutputStream(unsignedApk)).use { zos ->
+            var entry: ZipEntry? = zis.nextEntry
+            while (entry != null) {
+                val name = entry.name
+                val content: ByteArray? = when {
+                    name == "assets/appfilter.xml" -> appFilterSb.toString().toByteArray(Charsets.UTF_8)
+                    name.endsWith("/ic_launcher.png") -> launcherBytes
+                    else -> {
+                        val fileName = name.substringAfterLast("/")
+                        slotPngs[fileName] ?: zis.readBytes()
+                    }
+                }
+                if (content != null) {
+                    val outEntry = ZipEntry(name)
+                    // resources.arsc debe ir sin comprimir (STORED) en Android 11+
+                    if (name == "resources.arsc") {
+                        outEntry.method = ZipEntry.STORED
+                        outEntry.size = content.size.toLong()
+                        outEntry.compressedSize = content.size.toLong()
+                        val crc = CRC32().apply { update(content) }
+                        outEntry.crc = crc.value
+                    }
+                    zos.putNextEntry(outEntry)
+                    zos.write(content)
+                    zos.closeEntry()
+                }
+                entry = zis.nextEntry
+            }
+        }
+    }
+
+    withContext(Dispatchers.Main) { onProgress("Firmando APK...") }
+    val signerConfig = getOrCreateSignerConfig(context)
+    val signer = ApkSigner.Builder(listOf(signerConfig))
+        .setInputApk(unsignedApk)
+        .setOutputApk(signedApk)
+        .setV1SigningEnabled(true)
+        .setV2SigningEnabled(true)
+        .setV3SigningEnabled(false)
+        .build()
+    signer.sign()
+
+    // Guardar tambien copia en Descargas
+    try {
+        val dlDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        signedApk.copyTo(File(dlDir, "MonoPackIcons.apk"), overwrite = true)
+    } catch (_: Exception) {}
+
+    signedApk
+}
+
+fun getOrCreateSignerConfig(context: Context): ApkSigner.SignerConfig {
+    val ksFile = File(context.filesDir, "monopack_key.p12")
+    val pass = "monopack".toCharArray()
+    val alias = "monopack"
+    val ks = KeyStore.getInstance("PKCS12")
+
+    if (!ksFile.exists()) {
+        // Generar certificado autofirmado usando keytool o BouncyCastle/AndroidKeyStore fallback
+        val kpg = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }
+        val kp = kpg.generateKeyPair()
+        val cert = SelfSignedCertGenerator.generate(kp)
+        ks.load(null, pass)
+        ks.setKeyEntry(alias, kp.private, pass, arrayOf(cert))
+        FileOutputStream(ksFile).use { ks.store(it, pass) }
+    } else {
+        ksFile.inputStream().use { ks.load(it, pass) }
+    }
+    val privKey = ks.getKey(alias, pass) as PrivateKey
+    val cert = ks.getCertificate(alias) as X509Certificate
+    return ApkSigner.SignerConfig.Builder("CERT", privKey, listOf(cert)).build()
+}
+
+fun installApk(context: Context, apkFile: File) {
+    val uri = FileProvider.getUriForFile(context, "com.khonsaloh.monopackstudio.fileprovider", apkFile)
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, "application/vnd.android.package-archive")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(intent)
+}
+
 @Composable
 fun ColorWheelPicker(
     hue: Float,
@@ -211,9 +373,7 @@ fun ColorWheelPicker(
     onColorChanged: (Float, Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val sweepColors = remember {
-        (0..360 step 15).map { Color.hsv(it.toFloat(), 1f, 1f) }
-    }
+    val sweepColors = remember { (0..360 step 15).map { Color.hsv(it.toFloat(), 1f, 1f) } }
 
     fun updateFromOffset(offset: Offset, width: Float, height: Float) {
         val cx = width / 2f
@@ -231,9 +391,7 @@ fun ColorWheelPicker(
     Canvas(
         modifier = modifier
             .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    updateFromOffset(offset, size.width.toFloat(), size.height.toFloat())
-                }
+                detectTapGestures { offset -> updateFromOffset(offset, size.width.toFloat(), size.height.toFloat()) }
             }
             .pointerInput(Unit) {
                 detectDragGestures { change, _ ->
@@ -243,19 +401,11 @@ fun ColorWheelPicker(
             }
     ) {
         val r = size.minDimension / 2f
-        // Disco de matiz HSV
         drawCircle(brush = Brush.sweepGradient(sweepColors), radius = r)
-        // Gradiente radial blanco en el centro (saturacion 0 = B/N puro)
         drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color.White, Color.Transparent),
-                center = center,
-                radius = r
-            ),
+            brush = Brush.radialGradient(colors = listOf(Color.White, Color.Transparent), center = center, radius = r),
             radius = r
         )
-
-        // Indicador de posicion actual
         val rad = Math.toRadians(hue.toDouble())
         val dist = saturation * r
         val ix = center.x + (cos(rad) * dist).toFloat()
@@ -282,23 +432,18 @@ fun loadLauncherApps(pm: PackageManager): List<AppIconItem> {
 fun renderStyleBCircle(drawable: Drawable, size: Int, contrast: Float, scale: Float, tintColor: Int): Bitmap {
     val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(output)
-
-    // 1. Círculo negro sólido #000000
     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.BLACK
         style = Paint.Style.FILL
     }
-    val radius = (size / 2f) - 4f
-    canvas.drawCircle(size / 2f, size / 2f, radius, bgPaint)
+    canvas.drawCircle(size / 2f, size / 2f, (size / 2f) - 4f, bgPaint)
 
-    // 2. Renderizar icono original
     val innerSize = (size * scale).toInt().coerceAtLeast(32)
     val rawBmp = Bitmap.createBitmap(innerSize, innerSize, Bitmap.Config.ARGB_8888)
     val rawCanvas = Canvas(rawBmp)
     drawable.setBounds(0, 0, innerSize, innerSize)
     drawable.draw(rawCanvas)
 
-    // 3. Recorte circular + Escala de grises con contraste + Tinte de color elegido
     val clipped = Bitmap.createBitmap(innerSize, innerSize, Bitmap.Config.ARGB_8888)
     val clipCanvas = Canvas(clipped)
     val path = Path().apply {
