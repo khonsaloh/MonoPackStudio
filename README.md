@@ -24,6 +24,7 @@ Generador nativo para Android de paquetes de iconos monocromáticos y duotono a 
 * **6 formas de icono:** Círculo, Cuadrado redondeado, Squircle, Gota, Hexágono y Sin fondo.
 * **Control cromático:** Rueda HSV de 360°, preajustes rápidos y extracción de color desde el fondo de pantalla (`WallpaperColors` o galería).
 * **Ajustes en tiempo real:** Contraste monocromo, escala del logotipo y persistencia automática de configuración.
+* **Accesos web tematizados (`+ Web`):** Crea accesos directos web en el lanzador y los actualiza al cambiar de color o forma.
 * **Exportación offline:** Empaquetado alineado a 4 bytes y firma local v1/v2 (`apksig`).
 
 ## Descarga

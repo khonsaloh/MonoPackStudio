@@ -24,6 +24,7 @@ Xerador nativo para Android de paquetes de iconas monocromáticas e duotono a pa
 * **6 formas de icona:** Círculo, Cadrado redondeado, Squircle, Gota, Hexágono e Sen fondo.
 * **Control cromático:** Roda HSV de 360°, preaxustes rápidos e extracción de cor desde o fondo de pantalla (`WallpaperColors` ou galería).
 * **Axustes en tempo real:** Contraste monocromo, escala do logotipo e persistencia automática da configuración.
+* **Accesos web tematizados (`+ Web`):** Crea accesos directos web no lanzador e actualízaos ao cambiar de cor ou forma.
 * **Exportación offline:** Empaquetado aliñado a 4 bytes e sinatura local v1/v2 (`apksig`).
 
 ## Descarga
