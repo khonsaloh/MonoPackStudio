@@ -947,7 +947,7 @@ suspend fun pinThemedWebShortcut(
         val host = Uri.parse(url).host ?: ""
         var rawFavicon: Bitmap? = null
         if (host.isNotEmpty()) {
-            val faviconUrl = "https://google.com"
+            val faviconUrl = "https://www.google.com/s2/favicons?domain=$host&sz=128"
             rawFavicon = runCatching {
                 URL(faviconUrl).openStream().use { BitmapFactory.decodeStream(it) }
             }.getOrNull()
