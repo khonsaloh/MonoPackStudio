@@ -1,0 +1,1 @@
+• Multiply blend mode in inverted mode so the container color fills the entire icon behind the dark glyph.

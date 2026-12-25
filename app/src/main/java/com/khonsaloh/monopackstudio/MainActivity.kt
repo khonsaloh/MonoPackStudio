@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -453,6 +454,7 @@ fun StudioScreen() {
                                     bitmap = app.previewImageBitmap,
                                     contentDescription = app.label,
                                     colorFilter = gpuColorFilter,
+                                    blendMode = if (inverted && selectedShape != IconShapeType.NONE) BlendMode.Multiply else BlendMode.SrcOver,
                                     modifier = Modifier
                                         .size(logoBoxSize)
                                         .clip(itemComposeShape)
@@ -528,6 +530,9 @@ fun buildTintPaint(contrast: Float, tintColor: Int, inverted: Boolean): Paint {
     cm.postConcat(matrix)
     return Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         colorFilter = ColorMatrixColorFilter(cm)
+        if (inverted) {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
+        }
     }
 }
 
