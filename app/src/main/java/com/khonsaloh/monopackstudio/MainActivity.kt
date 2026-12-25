@@ -302,20 +302,16 @@ fun StudioScreen() {
                         horizontalArrangement = Arrangement.spacedBy(7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val permLauncher = rememberLauncherForActivityResult(
-                            ActivityResultContracts.RequestPermission()
-                        ) { granted ->
-                            if (granted) {
-                                val extracted = extractWallpaperHueSat(context)
+                        val imagePickerLauncher = rememberLauncherForActivityResult(
+                            ActivityResultContracts.GetContent()
+                        ) { uri ->
+                            if (uri != null) {
+                                val extracted = extractColorFromUri(context, uri)
                                 if (extracted != null) {
                                     hue = extracted.first
                                     tintStrength = extracted.second
-                                    Toast.makeText(context, "Color extraído del fondo", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    Toast.makeText(context, "No se pudo leer el fondo de pantalla", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Color extraído de la imagen", Toast.LENGTH_SHORT).show()
                                 }
-                            } else {
-                                Toast.makeText(context, "Permiso necesario para leer el fondo", Toast.LENGTH_SHORT).show()
                             }
                         }
 
@@ -347,22 +343,14 @@ fun StudioScreen() {
 
                         OutlinedButton(
                             onClick = {
-                                val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    Manifest.permission.READ_MEDIA_IMAGES
+                                val extracted = extractSystemWallpaperColors(context)
+                                if (extracted != null) {
+                                    hue = extracted.first
+                                    tintStrength = extracted.second
+                                    Toast.makeText(context, "Color extraído del fondo", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    Manifest.permission.READ_EXTERNAL_STORAGE
-                                }
-                                if (ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED) {
-                                    val extracted = extractWallpaperHueSat(context)
-                                    if (extracted != null) {
-                                        hue = extracted.first
-                                        tintStrength = extracted.second
-                                        Toast.makeText(context, "Color extraído del fondo", Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        Toast.makeText(context, "No se pudo leer el fondo", Toast.LENGTH_SHORT).show()
-                                    }
-                                } else {
-                                    permLauncher.launch(perm)
+                                    Toast.makeText(context, "Elige tu imagen de fondo...", Toast.LENGTH_SHORT).show()
+                                    imagePickerLauncher.launch("image/*")
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
@@ -731,59 +719,60 @@ fun ColorWheelPicker(
     }
 }
 
-@SuppressLint("MissingPermission")
-fun extractWallpaperHueSat(context: Context): Pair<Float, Float>? {
+fun extractSystemWallpaperColors(context: Context): Pair<Float, Float>? {
     return try {
         val wm = WallpaperManager.getInstance(context)
-        var bmp: Bitmap? = null
-
-        try {
-            val pfd = wm.getWallpaperFile(WallpaperManager.FLAG_SYSTEM)
-            if (pfd != null) {
-                pfd.use { fd ->
-                    val opts = BitmapFactory.Options().apply { inSampleSize = 16 }
-                    bmp = BitmapFactory.decodeFileDescriptor(fd.fileDescriptor, null, opts)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            val colors = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+            if (colors != null) {
+                val candidates = listOfNotNull(colors.primaryColor, colors.secondaryColor, colors.tertiaryColor)
+                val hsv = FloatArray(3)
+                var bestPair: Pair<Float, Float>? = null
+                var bestSat = -1f
+                for (c in candidates) {
+                    android.graphics.Color.colorToHSV(c.toArgb(), hsv)
+                    if (hsv[1] > bestSat && hsv[2] > 0.15f) {
+                        bestSat = hsv[1]
+                        bestPair = Pair(hsv[0], hsv[1].coerceIn(0.35f, 0.78f))
+                    }
                 }
+                if (bestPair != null && bestSat >= 0.12f) return bestPair
             }
-        } catch (_: Exception) {}
-
-        if (bmp == null) {
-            val drawable = wm.drawable ?: return null
-            val fallback = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(fallback)
-            drawable.setBounds(0, 0, 64, 64)
-            drawable.draw(canvas)
-            bmp = fallback
         }
+        null
+    } catch (_: Exception) {
+        null
+    }
+}
 
-        val target = bmp ?: return null
+fun extractColorFromUri(context: Context, uri: android.net.Uri): Pair<Float, Float>? {
+    return try {
+        val opts = BitmapFactory.Options().apply { inSampleSize = 16 }
+        val bmp = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, opts)
+        } ?: return null
+
         val hsv = FloatArray(3)
         var bestHue = 210f
         var bestSat = 0f
         var bestScore = -1f
-
         val sectorWeights = FloatArray(36)
         val sectorSatSum = FloatArray(36)
         val sectorCount = IntArray(36)
 
-        val stepX = max(1, target.width / 64)
-        val stepY = max(1, target.height / 64)
-
-        for (y in 0 until target.height step stepY) {
-            for (x in 0 until target.width step stepX) {
-                val px = target.getPixel(x, y)
-                android.graphics.Color.colorToHSV(px, hsv)
-                val h = hsv[0]
-                val s = hsv[1]
-                val v = hsv[2]
-                if (v < 0.12f || s < 0.12f) continue
-                val sector = ((h / 10f).toInt()) % 36
-                sectorWeights[sector] += s * v
-                sectorSatSum[sector] += s
+        val stepX = max(1, bmp.width / 64)
+        val stepY = max(1, bmp.height / 64)
+        for (y in 0 until bmp.height step stepY) {
+            for (x in 0 until bmp.width step stepX) {
+                android.graphics.Color.colorToHSV(bmp.getPixel(x, y), hsv)
+                if (hsv[2] < 0.12f || hsv[1] < 0.12f) continue
+                val sector = ((hsv[0] / 10f).toInt()) % 36
+                sectorWeights[sector] += hsv[1] * hsv[2]
+                sectorSatSum[sector] += hsv[1]
                 sectorCount[sector]++
             }
         }
-        target.recycle()
+        bmp.recycle()
 
         for (i in 0 until 36) {
             if (sectorWeights[i] > bestScore && sectorCount[i] > 0) {
@@ -792,7 +781,6 @@ fun extractWallpaperHueSat(context: Context): Pair<Float, Float>? {
                 bestSat = (sectorSatSum[i] / sectorCount[i]).coerceIn(0.35f, 0.78f)
             }
         }
-
         if (bestScore <= 0f) Pair(0f, 0f) else Pair(bestHue, bestSat)
     } catch (_: Exception) {
         null

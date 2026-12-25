@@ -1,0 +1,1 @@
+• Extracción de color del fondo mediante WallpaperColors API (sin permisos) con selector de galería de respaldo.
