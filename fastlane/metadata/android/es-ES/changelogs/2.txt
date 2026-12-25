@@ -1,0 +1,1 @@
+• Exportación, firma local y lanzamiento directo del instalador APK desde la propia app.

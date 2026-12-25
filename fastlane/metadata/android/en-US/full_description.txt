@@ -1,0 +1,7 @@
+MonoPack Studio transforms the real icons of the apps in your launcher drawer into a clean, uniform monochrome icon pack, exporting a signed APK directly on your device with no PC, root, or external services required.
+
+Key features:
+• Automatic detection of launcher apps via PackageManager.
+• Real-time grid preview with adjustable monochrome contrast and inner logo scale inside a solid black circle.
+• Interactive 360° HSV color wheel and quick presets for pure B&W or duotone tinted icon packs matching your wallpaper.
+• 100% offline APK packaging and v1/v2 signing directly on device, ready for Lawnchair, Nova, Niagara, and Smart Launcher.

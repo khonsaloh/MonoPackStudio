@@ -1,0 +1,15 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+app/build/
+tpl/
+app/src/main/assets/base_pack.apk
+*.keystore
+*.jks
+*.p12
