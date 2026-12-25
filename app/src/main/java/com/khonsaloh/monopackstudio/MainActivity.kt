@@ -171,6 +171,7 @@ fun StudioScreen() {
         val savedName = prefs.getString("shape", IconShapeType.CIRCLE.name) ?: IconShapeType.CIRCLE.name
         mutableStateOf(runCatching { IconShapeType.valueOf(savedName) }.getOrDefault(IconShapeType.CIRCLE))
     }
+    var inverted by remember { mutableStateOf(prefs.getBoolean("inverted", false)) }
     var isExporting by remember { mutableStateOf(false) }
     var exportStatus by remember { mutableStateOf("") }
 
@@ -181,6 +182,7 @@ fun StudioScreen() {
             .putFloat("hue", hue)
             .putFloat("tintStrength", tintStrength)
             .putString("shape", selectedShape.name)
+            .putBoolean("inverted", inverted)
             .apply()
     }
 
@@ -189,23 +191,32 @@ fun StudioScreen() {
         else Color.hsv(hue, tintStrength, 1f)
     }
 
-    val gpuColorFilter = remember(contrast, activeTintColor) {
-        val tintArgb = activeTintColor.toArgb()
-        val rFactor = android.graphics.Color.red(tintArgb) / 255f
-        val gFactor = android.graphics.Color.green(tintArgb) / 255f
-        val bFactor = android.graphics.Color.blue(tintArgb) / 255f
-        val translate = (-0.5f * contrast + 0.5f) * 255f
-
+    val gpuColorFilter = remember(contrast, activeTintColor, inverted) {
         val lumR = 0.2126f
         val lumG = 0.7152f
         val lumB = 0.0722f
-
-        val m = floatArrayOf(
-            lumR * contrast * rFactor, lumG * contrast * rFactor, lumB * contrast * rFactor, 0f, translate * rFactor,
-            lumR * contrast * gFactor, lumG * contrast * gFactor, lumB * contrast * gFactor, 0f, translate * gFactor,
-            lumR * contrast * bFactor, lumG * contrast * bFactor, lumB * contrast * bFactor, 0f, translate * bFactor,
-            0f, 0f, 0f, 1f, 0f
-        )
+        val m = if (inverted) {
+            val invC = -contrast
+            val invT = (0.5f * contrast + 0.5f) * 255f
+            floatArrayOf(
+                lumR * invC, lumG * invC, lumB * invC, 0f, invT,
+                lumR * invC, lumG * invC, lumB * invC, 0f, invT,
+                lumR * invC, lumG * invC, lumB * invC, 0f, invT,
+                0f, 0f, 0f, 1f, 0f
+            )
+        } else {
+            val tintArgb = activeTintColor.toArgb()
+            val rFactor = android.graphics.Color.red(tintArgb) / 255f
+            val gFactor = android.graphics.Color.green(tintArgb) / 255f
+            val bFactor = android.graphics.Color.blue(tintArgb) / 255f
+            val translate = (-0.5f * contrast + 0.5f) * 255f
+            floatArrayOf(
+                lumR * contrast * rFactor, lumG * contrast * rFactor, lumB * contrast * rFactor, 0f, translate * rFactor,
+                lumR * contrast * gFactor, lumG * contrast * gFactor, lumB * contrast * gFactor, 0f, translate * gFactor,
+                lumR * contrast * bFactor, lumG * contrast * bFactor, lumB * contrast * bFactor, 0f, translate * bFactor,
+                0f, 0f, 0f, 1f, 0f
+            )
+        }
         ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(m))
     }
 
@@ -243,6 +254,7 @@ fun StudioScreen() {
                                             scale = circleScale,
                                             tintColor = activeTintColor.toArgb(),
                                             shape = selectedShape,
+                                            inverted = inverted,
                                             onProgress = { msg -> exportStatus = msg }
                                         )
                                         isExporting = false
@@ -358,6 +370,18 @@ fun StudioScreen() {
                         ) {
                             Text("Fondo", fontSize = 11.sp, color = Color.White)
                         }
+
+                        OutlinedButton(
+                            onClick = { inverted = !inverted },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (inverted) Color.White else Color.Transparent,
+                                contentColor = if (inverted) Color.Black else Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier.height(25.dp)
+                        ) {
+                            Text("Inv", fontSize = 11.sp, fontWeight = if (inverted) FontWeight.Bold else FontWeight.Normal)
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -423,7 +447,7 @@ fun StudioScreen() {
                                 modifier = Modifier
                                     .size(60.dp)
                                     .clip(itemComposeShape)
-                                    .background(if (selectedShape == IconShapeType.NONE) Color.Transparent else Color.Black)
+                                    .background(when { selectedShape == IconShapeType.NONE -> Color.Transparent; inverted -> activeTintColor; else -> Color.Black })
                             ) {
                                 Image(
                                     bitmap = app.previewImageBitmap,
@@ -474,22 +498,34 @@ fun loadAndPreRenderApps(pm: PackageManager): List<AppIconItem> {
         }
 }
 
-fun buildTintPaint(contrast: Float, tintColor: Int): Paint {
-    val rFactor = android.graphics.Color.red(tintColor) / 255f
-    val gFactor = android.graphics.Color.green(tintColor) / 255f
-    val bFactor = android.graphics.Color.blue(tintColor) / 255f
-    val translate = (-0.5f * contrast + 0.5f) * 255f
-
+fun buildTintPaint(contrast: Float, tintColor: Int, inverted: Boolean): Paint {
     val cm = ColorMatrix().apply { setSaturation(0f) }
-    val contrastAndTint = ColorMatrix(
-        floatArrayOf(
-            contrast * rFactor, 0f, 0f, 0f, translate * rFactor,
-            0f, contrast * gFactor, 0f, 0f, translate * gFactor,
-            0f, 0f, contrast * bFactor, 0f, translate * bFactor,
-            0f, 0f, 0f, 1f, 0f
+    val matrix = if (inverted) {
+        val invC = -contrast
+        val invT = (0.5f * contrast + 0.5f) * 255f
+        ColorMatrix(
+            floatArrayOf(
+                invC, 0f, 0f, 0f, invT,
+                0f, invC, 0f, 0f, invT,
+                0f, 0f, invC, 0f, invT,
+                0f, 0f, 0f, 1f, 0f
+            )
         )
-    )
-    cm.postConcat(contrastAndTint)
+    } else {
+        val rFactor = android.graphics.Color.red(tintColor) / 255f
+        val gFactor = android.graphics.Color.green(tintColor) / 255f
+        val bFactor = android.graphics.Color.blue(tintColor) / 255f
+        val translate = (-0.5f * contrast + 0.5f) * 255f
+        ColorMatrix(
+            floatArrayOf(
+                contrast * rFactor, 0f, 0f, 0f, translate * rFactor,
+                0f, contrast * gFactor, 0f, 0f, translate * gFactor,
+                0f, 0f, contrast * bFactor, 0f, translate * bFactor,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+    }
+    cm.postConcat(matrix)
     return Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         colorFilter = ColorMatrixColorFilter(cm)
     }
@@ -534,6 +570,7 @@ suspend fun exportAndSignIconPack(
     scale: Float,
     tintColor: Int,
     shape: IconShapeType,
+    inverted: Boolean,
     onProgress: (String) -> Unit
 ): File = withContext(Dispatchers.Default) {
     val maxSlots = min(apps.size, 250)
@@ -545,10 +582,10 @@ suspend fun exportAndSignIconPack(
     val outerPath = buildAndroidShapePath(shape, 256f, 4f)
     val innerClipPath = buildAndroidShapePath(shape, 256f, 10f)
     val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = android.graphics.Color.BLACK
+        color = if (inverted) tintColor else android.graphics.Color.BLACK
         style = Paint.Style.FILL
     }
-    val iconPaint = buildTintPaint(contrast, tintColor)
+    val iconPaint = buildTintPaint(contrast, tintColor, inverted)
     val baos = ByteArrayOutputStream(16384)
 
     var launcherBytes = ByteArray(0)

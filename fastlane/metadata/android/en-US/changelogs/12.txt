@@ -1,0 +1,1 @@
+• Color inversion mode (tinted/light container with dark monochrome logo).
