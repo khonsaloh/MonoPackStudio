@@ -284,6 +284,7 @@ suspend fun exportAndSignIconPack(
     val signedApk = File(context.cacheDir, "MonoPackIcons.apk")
 
     ZipInputStream(context.assets.open("base_pack.apk")).use { zis ->
+        var currentOffset = 0L
         ZipOutputStream(FileOutputStream(unsignedApk)).use { zos ->
             var entry: ZipEntry? = zis.nextEntry
             while (entry != null) {
@@ -297,18 +298,31 @@ suspend fun exportAndSignIconPack(
                     }
                 }
                 if (content != null) {
+                    val isUncompressed = (name == "resources.arsc" || name.endsWith(".png"))
                     val outEntry = ZipEntry(name)
-                    // resources.arsc debe ir sin comprimir (STORED) en Android 11+
-                    if (name == "resources.arsc") {
+                    val nameBytes = name.toByteArray(Charsets.UTF_8)
+                    if (isUncompressed) {
                         outEntry.method = ZipEntry.STORED
                         outEntry.size = content.size.toLong()
                         outEntry.compressedSize = content.size.toLong()
-                        val crc = CRC32().apply { update(content) }
-                        outEntry.crc = crc.value
+                        outEntry.crc = CRC32().apply { update(content) }.value
+                        // Calcular padding para alinear datos a 4 bytes (zipalign)
+                        val headerLen = 30L + nameBytes.size
+                        val mod = ((currentOffset + headerLen) % 4L).toInt()
+                        val pad = if (mod == 0) 0 else (4 - mod)
+                        if (pad > 0) {
+                            outEntry.extra = ByteArray(pad)
+                        }
+                        zos.putNextEntry(outEntry)
+                        zos.write(content)
+                        zos.closeEntry()
+                        currentOffset += 30L + nameBytes.size + pad + content.size
+                    } else {
+                        zos.putNextEntry(outEntry)
+                        zos.write(content)
+                        zos.closeEntry()
+                        currentOffset += 30L + nameBytes.size + outEntry.compressedSize + 16L
                     }
-                    zos.putNextEntry(outEntry)
-                    zos.write(content)
-                    zos.closeEntry()
                 }
                 entry = zis.nextEntry
             }
